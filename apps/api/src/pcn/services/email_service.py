@@ -75,15 +75,20 @@ class EmailNotificationService:
         if actor.role not in ADMIN_ROLES and task.assigned_to != actor.id:
             raise PermissionDenied("Só pode emitir alertas das tarefas atribuídas a si.")
 
-        effective_seconds = duration_seconds if duration_seconds is not None else task.total_duration_seconds
+        effective_seconds = (
+            duration_seconds if duration_seconds is not None else task.total_duration_seconds
+        )
         formatted_duration = _format_hms(max(effective_seconds, 3600))
         hours_reached = max(1, effective_seconds // 3600)
 
         # Recipients are derived server-side only: responsible lawyer, the actor and Direção.
         recipients: list[str] = []
         candidates = [task.assignee.email if task.assignee else None, actor.email]
-        candidates += [u.email for u in await UserRepository(self.session).list_active_lawyers()
-                       if u.role in ADMIN_ROLES]
+        candidates += [
+            u.email
+            for u in await UserRepository(self.session).list_active_lawyers()
+            if u.role in ADMIN_ROLES
+        ]
         for email in candidates:
             if email and email not in recipients:
                 recipients.append(email)
@@ -94,7 +99,9 @@ class EmailNotificationService:
         lawyer_name = html.escape(task.assignee.name if task.assignee else actor.name)
         due_str = task.due_date.strftime("%d/%m/%Y") if task.due_date else "Sem prazo fixado"
 
-        subject = f"[PCN Advogadas] Alerta de Tarefa em Andamento ({hours_reached}h+) — {task.title}"
+        subject = (
+            f"[PCN Advogadas] Alerta de Tarefa em Andamento ({hours_reached}h+) — {task.title}"
+        )
         plain_body = (
             f"PCN Advogadas — Alerta Operacional de Controlo de Tempo\n\n"
             f"A tarefa jurídica abaixo encontra-se com o cronómetro 'Em Andamento' há pelo menos {hours_reached} hora(s):\n\n"
@@ -133,14 +140,17 @@ class EmailNotificationService:
 
         if self.settings.RESEND_API_KEY and recipients:
             try:
+
                 def _post_resend() -> tuple[int, str]:
-                    payload = json.dumps({
-                        "from": self.settings.SMTP_FROM,
-                        "to": recipients,
-                        "subject": subject,
-                        "html": html_body,
-                        "text": plain_body,
-                    }).encode("utf-8")
+                    payload = json.dumps(
+                        {
+                            "from": self.settings.SMTP_FROM,
+                            "to": recipients,
+                            "subject": subject,
+                            "html": html_body,
+                            "text": plain_body,
+                        }
+                    ).encode("utf-8")
                     req = urllib.request.Request(
                         "https://api.resend.com/emails",
                         data=payload,

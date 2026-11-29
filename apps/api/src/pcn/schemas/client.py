@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-from pcn.domain.nif import is_valid_nif, normalize_nif
+from pcn.domain.nif import normalize_nif
 
 
 class ClientCreate(BaseModel):
@@ -63,7 +63,9 @@ class ClientRead(BaseModel):
 class TaskTypeCreate(BaseModel):
     name: str = Field(min_length=2, max_length=255)
     description: str | None = Field(None, max_length=255)
+    pricing_mode: str = Field(default="hourly", pattern=r"^(hourly|fixed)$")
     hourly_rate: float = Field(default=120.0, ge=0)
+    fixed_fee: float | None = Field(default=None, ge=0)
     default_billable: bool = True
     color: str = Field(default="#92006F", pattern=r"^#(?:[0-9a-fA-F]{3}){1,2}$")
 
@@ -71,7 +73,9 @@ class TaskTypeCreate(BaseModel):
 class TaskTypeUpdate(BaseModel):
     name: str | None = Field(None, min_length=2, max_length=255)
     description: str | None = Field(None, max_length=255)
+    pricing_mode: str | None = Field(None, pattern=r"^(hourly|fixed)$")
     hourly_rate: float | None = Field(None, ge=0)
+    fixed_fee: float | None = Field(None, ge=0)
     default_billable: bool | None = None
     color: str | None = Field(None, pattern=r"^#(?:[0-9a-fA-F]{3}){1,2}$")
 
@@ -82,6 +86,8 @@ class TaskTypeRead(BaseModel):
     id: str
     name: str
     description: str | None = None
+    pricing_mode: str = "hourly"
     hourly_rate: float = 120.0
+    fixed_fee: float | None = None
     default_billable: bool
     color: str

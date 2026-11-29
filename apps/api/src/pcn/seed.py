@@ -2,29 +2,23 @@
 
 import asyncio
 from datetime import datetime
-from decimal import Decimal
 
 from sqlalchemy import delete, select, text
 
-import pcn.models
-from pcn.core.database import get_session_factory
 from pcn.core.config import get_settings
+from pcn.core.database import get_session_factory
 from pcn.core.security import hash_password, verify_password
-from pcn.domain.enums import FeeNoteStatus, TaskStatus, UserRole
+from pcn.domain.enums import TaskStatus, UserRole
 from pcn.models import (
-    AuditLog,
     Base,
     Client,
-    Event,
     FeeNote,
     FeeNoteItem,
-    RefreshToken,
     Task,
     TaskTimeSession,
     TaskType,
     User,
 )
-
 
 INITIAL_PASSWORD = "Advogada2026!"  # noqa: S105 - intentional onboarding password, forced change on first login
 
@@ -56,7 +50,13 @@ async def run_seed(include_demo_data: bool = False) -> None:
         if is_sqlite:
             for table_name, col_name, col_def in (
                 ("task_types", "hourly_rate", "NUMERIC(10, 2) DEFAULT 120.00 NOT NULL"),
+                ("task_types", "pricing_mode", "VARCHAR(20) DEFAULT 'hourly' NOT NULL"),
+                ("task_types", "fixed_fee", "NUMERIC(10, 2)"),
                 ("tasks", "metadata_json", "TEXT"),
+                ("fee_notes", "metadata_json", "TEXT"),
+                ("fee_note_items", "documented_expenses", "NUMERIC(10, 2) DEFAULT 0.00 NOT NULL"),
+                ("fee_note_items", "undocumented_expenses", "NUMERIC(10, 2) DEFAULT 0.00 NOT NULL"),
+                ("fee_note_items", "hours_label", "VARCHAR(50)"),
             ):
                 rows = (await conn.execute(text(f"PRAGMA table_info({table_name})"))).fetchall()
                 existing_cols = {r[1] for r in rows}
@@ -67,7 +67,13 @@ async def run_seed(include_demo_data: bool = False) -> None:
         else:
             for ddl in (
                 "ALTER TABLE task_types ADD COLUMN IF NOT EXISTS hourly_rate NUMERIC(10, 2) DEFAULT 120.00 NOT NULL",
+                "ALTER TABLE task_types ADD COLUMN IF NOT EXISTS pricing_mode VARCHAR(20) DEFAULT 'hourly' NOT NULL",
+                "ALTER TABLE task_types ADD COLUMN IF NOT EXISTS fixed_fee NUMERIC(10, 2)",
                 "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS metadata_json TEXT",
+                "ALTER TABLE fee_notes ADD COLUMN IF NOT EXISTS metadata_json TEXT",
+                "ALTER TABLE fee_note_items ADD COLUMN IF NOT EXISTS documented_expenses NUMERIC(10, 2) DEFAULT 0.00 NOT NULL",
+                "ALTER TABLE fee_note_items ADD COLUMN IF NOT EXISTS undocumented_expenses NUMERIC(10, 2) DEFAULT 0.00 NOT NULL",
+                "ALTER TABLE fee_note_items ADD COLUMN IF NOT EXISTS hours_label VARCHAR(50)",
             ):
                 try:
                     await conn.execute(text(ddl))
@@ -130,11 +136,41 @@ async def run_seed(include_demo_data: bool = False) -> None:
 
         # 2. Tipos de Tarefa / Categorias de Serviço Oficiais do Escritório (com Valor/Hora €/h)
         types_data = [
-            ("tp_1", "Certidões e Registos", "Emissão de certidões prediais, comerciais e fiscais", 90.0, "#92006F"),
-            ("tp_2", "Peças Processuais", "Articulados, petições iniciais, contestações e recursos", 150.0, "#5E0047"),
-            ("tp_3", "Consultoria e Reuniões", "Pareceres jurídicos, conferências e reuniões com clientes", 120.0, "#D4AF37"),
-            ("tp_4", "Audiências e Julgamentos", "Representação em diligências judiciais e audiências", 180.0, "#2B2B2B"),
-            ("tp_5", "Análise Documental", "Estudo de autos, contratos e due diligence", 110.0, "#7A005D"),
+            (
+                "tp_1",
+                "Certidões e Registos",
+                "Emissão de certidões prediais, comerciais e fiscais",
+                90.0,
+                "#92006F",
+            ),
+            (
+                "tp_2",
+                "Peças Processuais",
+                "Articulados, petições iniciais, contestações e recursos",
+                150.0,
+                "#5E0047",
+            ),
+            (
+                "tp_3",
+                "Consultoria e Reuniões",
+                "Pareceres jurídicos, conferências e reuniões com clientes",
+                120.0,
+                "#D4AF37",
+            ),
+            (
+                "tp_4",
+                "Audiências e Julgamentos",
+                "Representação em diligências judiciais e audiências",
+                180.0,
+                "#2B2B2B",
+            ),
+            (
+                "tp_5",
+                "Análise Documental",
+                "Estudo de autos, contratos e due diligence",
+                110.0,
+                "#7A005D",
+            ),
         ]
         created_types = {}
         for tid, name, desc, rate, color in types_data:
@@ -158,20 +194,64 @@ async def run_seed(include_demo_data: bool = False) -> None:
         if include_demo_data:
             clients_data = [
                 ("cli_1", "Cliente A", "501234567", "Proc. 142/26.8T8LSB", "contacto@clientea.pt"),
-                ("cli_2", "Cliente B (Sociedade Imobiliária)", "509876543", "Proc. 890/26.1T8OVR", "geral@imobiliaria.pt"),
+                (
+                    "cli_2",
+                    "Cliente B (Sociedade Imobiliária)",
+                    "509876543",
+                    "Proc. 890/26.1T8OVR",
+                    "geral@imobiliaria.pt",
+                ),
             ]
             for cid, name, nif, proc, email in clients_data:
                 existing = await session.execute(select(Client).where(Client.name == name))
                 if not existing.scalar_one_or_none():
-                    session.add(Client(id=cid, name=name, nif=nif, process_reference=proc, email=email))
+                    session.add(
+                        Client(id=cid, name=name, nif=nif, process_reference=proc, email=email)
+                    )
 
             await session.flush()
 
             tasks_data = [
-                ("tsk_1", "cli_1", "Certidões e Registos", "Registo predial", TaskStatus.ASSIGNED, "usr_ines", 2700, 85.0),
-                ("tsk_2", "cli_2", "Certidões e Registos", "Emitir certidão negativa de dívidas tributárias", TaskStatus.POOL, None, 0, None),
-                ("tsk_3", "cli_1", "Peças Processuais", "Redação de Contestação Cível", TaskStatus.IN_PROGRESS, "usr_ines", 4800, 350.0),
-                ("tsk_4", "cli_1", "Consultoria e Reuniões", "Análise de autos e consulta jurídica", TaskStatus.COMPLETED, "usr_ines", 9000, 250.0),
+                (
+                    "tsk_1",
+                    "cli_1",
+                    "Certidões e Registos",
+                    "Registo predial",
+                    TaskStatus.ASSIGNED,
+                    "usr_ines",
+                    2700,
+                    85.0,
+                ),
+                (
+                    "tsk_2",
+                    "cli_2",
+                    "Certidões e Registos",
+                    "Emitir certidão negativa de dívidas tributárias",
+                    TaskStatus.POOL,
+                    None,
+                    0,
+                    None,
+                ),
+                (
+                    "tsk_3",
+                    "cli_1",
+                    "Peças Processuais",
+                    "Redação de Contestação Cível",
+                    TaskStatus.IN_PROGRESS,
+                    "usr_ines",
+                    4800,
+                    350.0,
+                ),
+                (
+                    "tsk_4",
+                    "cli_1",
+                    "Consultoria e Reuniões",
+                    "Análise de autos e consulta jurídica",
+                    TaskStatus.COMPLETED,
+                    "usr_ines",
+                    9000,
+                    250.0,
+                ),
             ]
 
             for tid, cid, tname, title, status, lawyer_id, duration, fee in tasks_data:

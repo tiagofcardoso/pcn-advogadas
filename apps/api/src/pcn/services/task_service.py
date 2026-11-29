@@ -42,6 +42,10 @@ _ALLOWED_META_KEYS = frozenset(
         "waiting_periods",
         "documented_expenses",
         "undocumented_expenses",
+        "custom_service_label",
+        "custom_pricing_mode",
+        "custom_hourly_rate",
+        "custom_fixed_fee",
     }
 )
 
@@ -128,9 +132,24 @@ class TaskService:
             client = await self.client_repo.get_by_id_or_name(raw_cid)
             if not client:
                 default_clients_info = {
-                    "cli_1": ("Empresa Exemplo, Lda.", "501234567", "PCN 0042", "contacto@empresaexemplo.pt"),
-                    "cli_2": ("Cliente Demonstração", "509876543", "PCN 0015", "geral@clientedemo.pt"),
-                    "cli_3": ("Sociedade Modelo, S.A.", "508112233", "PCN 0031", "administracao@sociedademodelo.pt"),
+                    "cli_1": (
+                        "Empresa Exemplo, Lda.",
+                        "501234567",
+                        "PCN 0042",
+                        "contacto@empresaexemplo.pt",
+                    ),
+                    "cli_2": (
+                        "Cliente Demonstração",
+                        "509876543",
+                        "PCN 0015",
+                        "geral@clientedemo.pt",
+                    ),
+                    "cli_3": (
+                        "Sociedade Modelo, S.A.",
+                        "508112233",
+                        "PCN 0031",
+                        "administracao@sociedademodelo.pt",
+                    ),
                 }
                 c_data = default_clients_info.get(raw_cid)
                 if c_data:
@@ -138,6 +157,7 @@ class TaskService:
                     client = await self.client_repo.get_by_id_or_name(cname)
                     if not client:
                         from pcn.models.client import Client
+
                         client = Client(
                             id=raw_cid,
                             name=cname,
@@ -154,6 +174,7 @@ class TaskService:
                 client = all_clients[0]
             else:
                 from pcn.models.client import Client
+
                 client = Client(
                     id="cli_3",
                     name="Sociedade Modelo, S.A.",
@@ -165,25 +186,17 @@ class TaskService:
                 await self.session.flush()
 
         task_type = None
+        ad_hoc_meta: dict[str, Any] = {}
         if data.task_type_name and data.task_type_name.strip():
             clean_tname = data.task_type_name.strip()
             task_type = await self.task_type_repo.get_by_name(clean_tname)
             if not task_type:
-                from pcn.models.client import TaskType
-                task_type = TaskType(
-                    name=clean_tname,
-                    description=None,
-                    hourly_rate=float(data.hourly_rate) if data.hourly_rate is not None else 120.00,
-                    default_billable=True,
-                    color="#92006F",
-                )
-                await self.task_type_repo.add(task_type)
-                await self.session.flush()
-            elif data.hourly_rate is not None:
-                task_type.hourly_rate = float(data.hourly_rate)
-                await self.session.flush()
+                # Never auto-pollute Tabela de Serviços (task_types) with ad-hoc task labels
+                ad_hoc_meta["custom_service_label"] = clean_tname
+                if data.hourly_rate is not None:
+                    ad_hoc_meta["custom_hourly_rate"] = float(data.hourly_rate)
 
-        if not task_type:
+        if not task_type and data.task_type_id and data.task_type_id != "__custom__":
             task_type = await self.task_type_repo.get_by_id_or_name(data.task_type_id)
 
         if not task_type:
@@ -200,10 +213,12 @@ class TaskService:
                 task_type = await self.task_type_repo.get_by_name(tname)
                 if not task_type:
                     from pcn.models.client import TaskType
+
                     task_type = TaskType(
                         id=data.task_type_id,
                         name=tname,
-                        hourly_rate=float(data.hourly_rate) if data.hourly_rate is not None else trate,
+                        pricing_mode="hourly",
+                        hourly_rate=trate,
                         default_billable=True,
                         color=tcolor,
                     )
@@ -216,12 +231,11 @@ class TaskService:
                 task_type = all_types[0]
             else:
                 from pcn.models.client import TaskType
-                fallback_name = (data.task_type_id or "Serviço Jurídico Geral").strip()
-                if fallback_name.startswith("tp_") or fallback_name.startswith("cat_"):
-                    fallback_name = "Serviço Jurídico Geral"
+
                 task_type = TaskType(
-                    name=fallback_name,
-                    hourly_rate=float(data.hourly_rate) if data.hourly_rate is not None else 120.00,
+                    name="Serviço Jurídico Geral",
+                    pricing_mode="hourly",
+                    hourly_rate=120.00,
                     default_billable=True,
                     color="#92006F",
                 )
@@ -242,6 +256,14 @@ class TaskService:
         elif data.publish_to_pool:
             initial_status = TaskStatus.POOL
 
+        initial_fee: float | None = None
+        if (
+            not ad_hoc_meta.get("custom_service_label")
+            and getattr(task_type, "pricing_mode", "hourly") == "fixed"
+            and getattr(task_type, "fixed_fee", None) is not None
+        ):
+            initial_fee = float(task_type.fixed_fee)
+
         task = Task(
             client_id=client.id,
             task_type_id=task_type.id,
@@ -252,8 +274,11 @@ class TaskService:
             assigned_to=assigned_to,
             due_date=data.due_date,
             is_urgent_deadline=data.is_urgent_deadline,
+            fee_amount=initial_fee,
         )
-        _merge_task_meta(task, data.meta)
+        merged_meta = dict(data.meta or {})
+        merged_meta.update(ad_hoc_meta)
+        _merge_task_meta(task, merged_meta)
         await self.task_repo.add(task)
         await self.session.flush()
 
@@ -291,38 +316,47 @@ class TaskService:
             resolved_client = await self.client_repo.get_by_id_or_name(data.client_id)
             if resolved_client:
                 task.client_id = resolved_client.id
+        ad_hoc_patch: dict[str, Any] = {}
         if data.task_type_name and data.task_type_name.strip():
             clean_tname = data.task_type_name.strip()
             resolved_tt = await self.task_type_repo.get_by_name(clean_tname)
-            if not resolved_tt:
-                from pcn.models.client import TaskType
-                resolved_tt = TaskType(
-                    name=clean_tname,
-                    hourly_rate=float(data.hourly_rate) if data.hourly_rate is not None else 120.00,
-                    default_billable=True,
-                    color="#92006F",
-                )
-                await self.task_type_repo.add(resolved_tt)
-                await self.session.flush()
-            elif data.hourly_rate is not None:
-                resolved_tt.hourly_rate = float(data.hourly_rate)
-                await self.session.flush()
-            task.task_type_id = resolved_tt.id
-        elif data.task_type_id is not None:
+            if resolved_tt:
+                task.task_type_id = resolved_tt.id
+                ad_hoc_patch["custom_service_label"] = None
+                if (
+                    getattr(resolved_tt, "pricing_mode", "hourly") == "fixed"
+                    and getattr(resolved_tt, "fixed_fee", None) is not None
+                    and data.fee_amount is None
+                ):
+                    task.fee_amount = float(resolved_tt.fixed_fee)
+            else:
+                # Keep ad-hoc label inside task metadata only; never pollute Tabela de Serviços
+                ad_hoc_patch["custom_service_label"] = clean_tname
+                if data.hourly_rate is not None:
+                    ad_hoc_patch["custom_hourly_rate"] = float(data.hourly_rate)
+        elif data.task_type_id is not None and data.task_type_id != "__custom__":
             resolved_tt = await self.task_type_repo.get_by_id_or_name(data.task_type_id)
             if resolved_tt:
-                if data.hourly_rate is not None:
-                    resolved_tt.hourly_rate = float(data.hourly_rate)
-                    await self.session.flush()
+                prev_tt_id = task.task_type_id
                 task.task_type_id = resolved_tt.id
+                ad_hoc_patch["custom_service_label"] = None
+                if (
+                    prev_tt_id != resolved_tt.id
+                    and getattr(resolved_tt, "pricing_mode", "hourly") == "fixed"
+                    and getattr(resolved_tt, "fixed_fee", None) is not None
+                    and data.fee_amount is None
+                ):
+                    task.fee_amount = float(resolved_tt.fixed_fee)
         if data.due_date is not None:
             task.due_date = data.due_date
         if data.is_urgent_deadline is not None:
             task.is_urgent_deadline = data.is_urgent_deadline
         if data.total_duration_seconds is not None:
             task.total_duration_seconds = data.total_duration_seconds
-        if data.meta is not None:
-            _merge_task_meta(task, data.meta)
+        if data.meta is not None or ad_hoc_patch:
+            merged_patch = dict(data.meta or {})
+            merged_patch.update(ad_hoc_patch)
+            _merge_task_meta(task, merged_patch)
 
         if data.status is not None:
             if data.status == TaskStatus.IN_PROGRESS:
@@ -336,10 +370,10 @@ class TaskService:
                             active_marker=None,
                         )
                     )
-            elif previous_status == TaskStatus.IN_PROGRESS and data.status != TaskStatus.IN_PROGRESS:
-                await self._close_active_session_for_task(
-                    task, now, data.total_duration_seconds
-                )
+            elif (
+                previous_status == TaskStatus.IN_PROGRESS and data.status != TaskStatus.IN_PROGRESS
+            ):
+                await self._close_active_session_for_task(task, now, data.total_duration_seconds)
 
             task.status = data.status
             if data.status == TaskStatus.COMPLETED and not task.completed_at:
@@ -470,9 +504,8 @@ class TaskService:
                 dup.duration_seconds = dup.duration_seconds or 0
                 dup.active_marker = None
 
-        if (
-            client_duration_seconds is not None
-            and client_duration_seconds > (task.total_duration_seconds or 0)
+        if client_duration_seconds is not None and client_duration_seconds > (
+            task.total_duration_seconds or 0
         ):
             task.total_duration_seconds = client_duration_seconds
 
@@ -622,7 +655,9 @@ class TaskService:
         if not task:
             raise NotFound("Tarefa não encontrada.")
         task.status = TaskStatus.COMPLETED
-        await self._audit(AuditAction.TASK_TRANSITION, user.id, task.id, "Task restored from archive")
+        await self._audit(
+            AuditAction.TASK_TRANSITION, user.id, task.id, "Task restored from archive"
+        )
         await self.session.commit()
         return await self.task_repo.get_by_id_with_relations(task.id)  # type: ignore[return-value]
 
@@ -632,7 +667,9 @@ class TaskService:
         task = await self.task_repo.get_by_id_for_update(task_id)
         if not task:
             raise NotFound("Tarefa não encontrada.")
-        await self._audit(AuditAction.TASK_TRANSITION, user.id, task.id, f"Task deleted: {task.title}")
+        await self._audit(
+            AuditAction.TASK_TRANSITION, user.id, task.id, f"Task deleted: {task.title}"
+        )
         await self.task_repo.delete(task)
         await self.session.commit()
         return True

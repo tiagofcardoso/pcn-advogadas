@@ -10,11 +10,15 @@ export interface Client {
   notes?: string;
 }
 
+export type PricingMode = "hourly" | "fixed";
+
 export interface ServiceCategory {
   id: string;
   name: string;
   description?: string;
+  pricing_mode?: PricingMode;
   hourly_rate: number;
+  fixed_fee?: number | null;
   default_billable?: boolean;
   color: string;
 }
@@ -85,6 +89,11 @@ export interface Task {
   due_date?: string;
   total_duration_seconds: number;
   fee_amount?: number;
+  fee_note_id?: string | null;
+  completed_at?: string;
+  updated_at?: string;
+  custom_service_label?: string;
+  custom_hourly_rate?: number;
   documented_expenses?: number;
   undocumented_expenses?: number;
   is_billed?: boolean;
@@ -118,6 +127,27 @@ export interface FeeNoteClientMeta {
   provisions_received: number;
   credits_payments: number;
   apply_vat: boolean;
+}
+
+export interface FeeNoteArchiveRecord {
+  id: string;
+  client_id: string;
+  client_name?: string;
+  reference_code: string;
+  status: "draft" | "issued" | "paid";
+  subtotal: number;
+  vat_rate: number;
+  vat_amount: number;
+  withholding_rate: number;
+  withholding_amount: number;
+  total: number;
+  issued_at?: string | null;
+  paid_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  notes?: string | null;
+  meta?: Partial<FeeNoteClientMeta>;
+  lines: FeeNoteCustomLine[];
 }
 
 export interface AttendanceRecord {

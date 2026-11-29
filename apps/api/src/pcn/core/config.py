@@ -112,13 +112,15 @@ class Settings(BaseSettings):
     def _valid_fernet_key(cls, value: SecretStr) -> SecretStr:
         raw = value.get_secret_value()
         if raw in _LEAKED_SECRETS:
-            raise ValueError("TOTP_ENCRYPTION_KEY was published in git history; generate a new one.")
+            raise ValueError(
+                "TOTP_ENCRYPTION_KEY was published in git history; generate a new one."
+            )
         try:
             Fernet(raw.encode("utf-8"))
         except (ValueError, TypeError) as exc:
             raise ValueError(
                 "TOTP_ENCRYPTION_KEY must be a Fernet key "
-                "(python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\")."
+                '(python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())").'
             ) from exc
         return value
 

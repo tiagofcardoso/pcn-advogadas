@@ -47,7 +47,9 @@ async def calculate_judicial_deadline_endpoint(
 async def list_events(
     user: Annotated[User, Depends(require_full_access)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    start_time: datetime | None = Query(None, description="Início do intervalo (ISO-8601, opcional)"),
+    start_time: datetime | None = Query(
+        None, description="Início do intervalo (ISO-8601, opcional)"
+    ),
     end_time: datetime | None = Query(None, description="Fim do intervalo (ISO-8601, opcional)"),
 ) -> list[EventRead]:
     if start_time is not None and start_time.tzinfo is None:

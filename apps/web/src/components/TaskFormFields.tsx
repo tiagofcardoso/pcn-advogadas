@@ -147,7 +147,7 @@ export default function TaskFormFields({
 
       {/* Serviço / Categoria */}
       <div className="v6-field">
-        <label>Serviço / Categoria (€/h)</label>
+        <label>Serviço / Tabela de Serviços</label>
         <select
           value={form.task_type_id}
           onChange={(e) => {
@@ -156,16 +156,31 @@ export default function TaskFormFields({
             onChange({
               ...form,
               task_type_id: val,
-              custom_rate: found ? String(found.hourly_rate) : form.custom_rate,
+              custom_rate: found
+                ? String(
+                    found.pricing_mode === "fixed" && found.fixed_fee != null
+                      ? found.fixed_fee
+                      : found.hourly_rate
+                  )
+                : form.custom_rate,
             });
           }}
         >
-          {serviceCategories.map((cat) => (
-            <option key={cat.id} value={cat.id}>
-              {cat.name} ({cat.hourly_rate.toFixed(2)} €/h)
-            </option>
-          ))}
-          <option value="__custom__">✍️ Outra / Texto livre (Personalizada)...</option>
+          {serviceCategories.map((cat) => {
+            const isFixed =
+              cat.pricing_mode === "fixed" && cat.fixed_fee !== undefined && cat.fixed_fee !== null;
+            const priceTag = isFixed
+              ? `Valor fixo: ${Number(cat.fixed_fee).toFixed(2)} €`
+              : `${Number(cat.hourly_rate || 0).toFixed(2)} €/h`;
+            return (
+              <option key={cat.id} value={cat.id}>
+                {cat.name} ({priceTag})
+              </option>
+            );
+          })}
+          <option value="__custom__">
+            ✍️ Designação pontual (apenas nesta tarefa — não altera Tabela de Serviços)
+          </option>
         </select>
       </div>
 
@@ -182,11 +197,11 @@ export default function TaskFormFields({
       {form.task_type_id === "__custom__" && (
         <>
           <div className="v6-field">
-            <label>Nome da Categoria Personalizada *</label>
+            <label>Designação pontual do serviço (só nesta tarefa) *</label>
             <input
               type="text"
               required
-              placeholder="Ex.: Requerimento avulso, Diligência, Parecer..."
+              placeholder="Ex.: Requerimento específico (não entra na Tabela de Serviços)"
               value={form.custom_type_name}
               onChange={(e) =>
                 onChange({ ...form, custom_type_name: e.target.value })
@@ -194,7 +209,7 @@ export default function TaskFormFields({
             />
           </div>
           <div className="v6-field">
-            <label>Taxa / Valor Hora (€/h)</label>
+            <label>Taxa / Valor de referência (€/h)</label>
             <input
               type="number"
               step="0.01"

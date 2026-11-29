@@ -19,7 +19,6 @@ from pcn.core.errors import AppError
 from pcn.core.logging import configure_logging, request_id_ctx
 from pcn.core.middleware import RequestIdMiddleware, SecurityHeadersMiddleware
 from pcn.core.rate_limit import limiter
-from pcn.models.base import Base
 
 
 @asynccontextmanager

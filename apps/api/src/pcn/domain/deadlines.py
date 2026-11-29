@@ -90,6 +90,22 @@ def is_business_day(current_date: date) -> bool:
     return current_date not in holidays
 
 
+def previous_business_day(ref_date: date) -> date:
+    """Devolve o dia útil imediatamente anterior a ref_date (ex.: na 2.ª feira devolve 6.ª feira)."""
+    candidate = ref_date - timedelta(days=1)
+    while not is_business_day(candidate):
+        candidate -= timedelta(days=1)
+    return candidate
+
+
+def first_business_day_of_month(year: int, month: int) -> date:
+    """Devolve o 1.º dia útil de um determinado mês civil em Portugal."""
+    candidate = date(year, month, 1)
+    while not is_business_day(candidate):
+        candidate += timedelta(days=1)
+    return candidate
+
+
 @dataclass(frozen=True, slots=True)
 class JudicialDeadlineResult:
     start_date: date

@@ -327,7 +327,9 @@ export async function createTaskTypeApi(
   payload: {
     name: string;
     description?: string;
+    pricing_mode?: "hourly" | "fixed";
     hourly_rate: number;
+    fixed_fee?: number | null;
     default_billable?: boolean;
     color?: string;
   }
@@ -345,7 +347,9 @@ export async function updateTaskTypeApi(
   payload: {
     name?: string;
     description?: string;
+    pricing_mode?: "hourly" | "fixed";
     hourly_rate?: number;
+    fixed_fee?: number | null;
     default_billable?: boolean;
     color?: string;
   }
@@ -367,6 +371,21 @@ export async function deleteTaskTypeApi(token: string, typeId: string) {
 export async function getMetricsSummaryApi(token: string, query?: string) {
   const q = query ? `?q=${encodeURIComponent(query)}` : "";
   return apiFetch<any>(`/metrics/summary${q}`, { token });
+}
+
+export async function getDailyReportApi(token: string, refDate?: string) {
+  const q = refDate ? `?ref_date=${encodeURIComponent(refDate)}` : "";
+  return apiFetch<any>(`/metrics/daily-report${q}`, { token });
+}
+
+export async function getPerformanceMetricsApi(
+  token: string,
+  period: "daily" | "weekly" | "monthly" = "monthly",
+  refDate?: string
+) {
+  const params = new URLSearchParams({ period });
+  if (refDate) params.set("ref_date", refDate);
+  return apiFetch<any>(`/metrics/performance?${params.toString()}`, { token });
 }
 
 // ── Calculadora de Prazos CPC & Eventos de Agenda ──
@@ -449,18 +468,73 @@ export async function getUnbilledTasksApi(token: string, clientId: string) {
 export async function createFeeNoteDraftApi(
   token: string,
   payload: {
+    note_id?: string;
     client_id: string;
     task_ids: string[];
     task_prices?: Record<string, number>;
     vat_rate?: number;
     withholding_rate?: number;
     notes?: string;
+    meta?: Record<string, any>;
+    lines?: Array<{
+      task_id?: string;
+      date?: string;
+      description: string;
+      lawyer_name?: string;
+      hours_label?: string;
+      duration_seconds?: number;
+      documented_expenses?: number;
+      undocumented_expenses?: number;
+      amount: number;
+    }>;
   }
 ) {
   return apiFetch<any>("/fee-notes/drafts", {
     method: "POST",
     token,
     body: JSON.stringify(payload),
+  });
+}
+
+export async function updateFeeNoteApi(
+  token: string,
+  noteId: string,
+  payload: {
+    notes?: string;
+    status?: string;
+    vat_rate?: number;
+    withholding_rate?: number;
+    task_ids?: string[];
+    task_prices?: Record<string, number>;
+    meta?: Record<string, any>;
+    lines?: Array<{
+      task_id?: string;
+      date?: string;
+      description: string;
+      lawyer_name?: string;
+      hours_label?: string;
+      duration_seconds?: number;
+      documented_expenses?: number;
+      undocumented_expenses?: number;
+      amount: number;
+    }>;
+  }
+) {
+  return apiFetch<any>(`/fee-notes/${noteId}`, {
+    method: "PATCH",
+    token,
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteFeeNoteApi(
+  token: string,
+  noteId: string,
+  releaseTasks: boolean = false
+) {
+  return apiFetch<any>(`/fee-notes/${noteId}?release_tasks=${releaseTasks}`, {
+    method: "DELETE",
+    token,
   });
 }
 

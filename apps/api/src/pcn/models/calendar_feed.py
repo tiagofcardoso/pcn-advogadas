@@ -12,4 +12,3 @@ class CalendarFeedConfig(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default="default")
     ics_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
-

@@ -136,7 +136,9 @@ async def create_task_type(
     task_type = TaskType(
         name=body.name.strip(),
         description=body.description,
+        pricing_mode=body.pricing_mode,
         hourly_rate=body.hourly_rate,
+        fixed_fee=body.fixed_fee if body.pricing_mode == "fixed" else body.fixed_fee,
         default_billable=body.default_billable,
         color=body.color,
     )
@@ -166,8 +168,12 @@ async def update_task_type(
         task_type.name = clean_name
     if body.description is not None:
         task_type.description = body.description
+    if body.pricing_mode is not None:
+        task_type.pricing_mode = body.pricing_mode
     if body.hourly_rate is not None:
         task_type.hourly_rate = body.hourly_rate
+    if body.fixed_fee is not None:
+        task_type.fixed_fee = body.fixed_fee
     if body.default_billable is not None:
         task_type.default_billable = body.default_billable
     if body.color is not None:
@@ -183,9 +189,43 @@ async def delete_task_type(
     admin: Annotated[User, Depends(require_admin)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> None:
+    import json
+
+    from sqlalchemy import select
+
+    from pcn.models.task import Task
+
     repo = TaskTypeRepository(session)
     task_type = await repo.get_by_id(type_id)
     if not task_type:
         raise NotFound("Categoria de serviço não encontrada.")
+
+    # Safely detach any tasks linked to this category so FK RESTRICT never blocks cleanup
+    linked_tasks = (
+        (await session.execute(select(Task).where(Task.task_type_id == type_id))).scalars().all()
+    )
+    if linked_tasks:
+        all_types = [t for t in await repo.list_all() if t.id != type_id]
+        if all_types:
+            fallback = all_types[0]
+        else:
+            fallback = TaskType(
+                name="Serviço Jurídico Geral",
+                pricing_mode="hourly",
+                hourly_rate=120.0,
+                default_billable=True,
+                color="#92006F",
+            )
+            await repo.add(fallback)
+            await session.flush()
+
+        for t in linked_tasks:
+            meta = dict(t.meta)
+            if not meta.get("custom_service_label"):
+                meta["custom_service_label"] = task_type.name
+            t.metadata_json = json.dumps(meta, ensure_ascii=False)
+            t.task_type_id = fallback.id
+        await session.flush()
+
     await repo.delete(task_type)
     await session.commit()

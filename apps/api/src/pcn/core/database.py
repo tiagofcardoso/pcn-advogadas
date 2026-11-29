@@ -33,6 +33,7 @@ def build_engine(settings: Settings) -> AsyncEngine:
     engine = create_async_engine(url, **kwargs)
 
     if url.startswith("sqlite"):
+
         @event.listens_for(engine.sync_engine, "connect")
         def _set_sqlite_pragmas(dbapi_connection: Any, connection_record: Any) -> None:
             cursor = dbapi_connection.cursor()

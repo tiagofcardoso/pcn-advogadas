@@ -104,6 +104,7 @@ import TaskFormFields, { UnifiedTaskFormState } from "@/components/TaskFormField
 import WorkspaceV6Tab from "@/components/WorkspaceV6Tab";
 import CalendarV6Tab from "@/components/CalendarV6Tab";
 import FeeNotesV6Tab from "@/components/FeeNotesV6Tab";
+import DailyReportTab from "@/components/DailyReportTab";
 import AttendanceTab from "@/components/AttendanceTab";
 import HistoryTab from "@/components/HistoryTab";
 import { detectPlatform, PlatformInfo } from "@/lib/platform";
@@ -376,7 +377,7 @@ export default function App() {
   const [userToDelete, setUserToDelete] = useState<any | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState<boolean>(false);
 
-  // Service Categories CRUD State (Admin Only - Tabela de Serviços & Valores €/h)
+  // Service Categories CRUD State (Admin Only - Tabela de Serviços: €/h ou Valor Fixo €)
   const [serviceCategories, setServiceCategories] = useState<ServiceCategory[]>(
     INITIAL_SERVICE_CATEGORIES
   );
@@ -385,12 +386,16 @@ export default function App() {
   const [categoryForm, setCategoryForm] = useState<{
     name: string;
     description: string;
+    pricing_mode: "hourly" | "fixed";
     hourly_rate: number;
+    fixed_fee: number;
     color: string;
   }>({
     name: "",
     description: "",
+    pricing_mode: "hourly",
     hourly_rate: 120,
+    fixed_fee: 150,
     color: "#92006F",
   });
   const [isSubmittingCategory, setIsSubmittingCategory] = useState<boolean>(false);
@@ -647,7 +652,14 @@ export default function App() {
     task: Task,
     roundingMin: 0 | 6 | 15 = billingRoundingMinutes
   ): number => {
-    const rate = getTaskCategoryRate(task);
+    const cat = getCategoryForTask(task);
+    if (cat?.pricing_mode === "fixed" && cat.fixed_fee !== undefined && cat.fixed_fee !== null) {
+      return Math.round(Math.max(0, Number(cat.fixed_fee)) * 100) / 100;
+    }
+    const rate =
+      task.custom_hourly_rate !== undefined && task.custom_hourly_rate > 0
+        ? task.custom_hourly_rate
+        : getTaskCategoryRate(task);
     return calculateFeeFromSeconds(task.total_duration_seconds || 0, rate, roundingMin);
   };
 
@@ -1083,8 +1095,17 @@ export default function App() {
       description: t.description,
       client_id: t.client_id,
       client_name: t.client?.name || existing?.client_name || "Cliente",
-      task_type: t.task_type?.name || existing?.task_type || "Geral",
+      task_type:
+        m.custom_service_label ||
+        t.task_type?.name ||
+        existing?.task_type ||
+        "Geral",
       task_type_id: t.task_type_id || t.task_type?.id || existing?.task_type_id,
+      custom_service_label: m.custom_service_label || existing?.custom_service_label,
+      custom_hourly_rate:
+        m.custom_hourly_rate !== undefined
+          ? Number(m.custom_hourly_rate)
+          : existing?.custom_hourly_rate,
       status: t.status,
       v6_status: v6St,
       priority: m.priority || existing?.priority || (t.is_urgent_deadline ? "Urgente" : "Normal"),
@@ -1109,8 +1130,13 @@ export default function App() {
       assigned_to: t.assigned_to,
       lawyer_name: t.assignee?.name || "—",
       due_date: t.due_date ? t.due_date.split("T")[0] : undefined,
+      created_date: t.created_at ? t.created_at.split("T")[0] : existing?.created_date,
+      completed_at: t.completed_at || existing?.completed_at,
+      updated_at: t.updated_at || existing?.updated_at,
       total_duration_seconds: duration,
       fee_amount: options?.parsedFee ?? existing?.fee_amount,
+      fee_note_id: t.fee_note_id ?? existing?.fee_note_id ?? null,
+      is_billed: Boolean(m.billed_at || existing?.is_billed),
       documented_expenses: m.documented_expenses ?? existing?.documented_expenses,
       undocumented_expenses: m.undocumented_expenses ?? existing?.undocumented_expenses,
     };
@@ -1606,11 +1632,21 @@ export default function App() {
               at.hourly_rate !== undefined && at.hourly_rate !== null
                 ? Number(at.hourly_rate)
                 : localMatch?.hourly_rate ?? defaultRateMap[at.name] ?? 120;
+            const resolvedMode: "hourly" | "fixed" =
+              at.pricing_mode === "fixed" || localMatch?.pricing_mode === "fixed"
+                ? "fixed"
+                : "hourly";
+            const resolvedFixed =
+              at.fixed_fee !== undefined && at.fixed_fee !== null
+                ? Number(at.fixed_fee)
+                : localMatch?.fixed_fee ?? null;
             return {
               id: at.id,
               name: at.name,
               description: at.description || localMatch?.description || "",
+              pricing_mode: resolvedMode,
               hourly_rate: resolvedRate,
+              fixed_fee: resolvedFixed,
               default_billable: at.default_billable ?? true,
               color: at.color || localMatch?.color || "#92006F",
             };
@@ -2094,11 +2130,57 @@ export default function App() {
     };
   }, [isAuthenticated, sessionExpiry]);
 
-  // CRUD de Utilizadores (Adicionar, Alterar, Remover) + Meu Perfil
+  // CRUD de Utilizadores (Adicionar, Alterar, Alterar Password, Eliminar) + Meu Perfil
   const isMaster = currentUser?.role === "master";
 
   const canManageUser = (u: any) =>
-    isAdmin && u.id !== currentUser.id && (isMaster || !isAdminRole(u.role));
+    isAdmin && u.id !== currentUser.id && (isMaster || u.role !== "master");
+
+  const [passwordModalUser, setPasswordModalUser] = useState<any | null>(null);
+  const [passwordModalValue, setPasswordModalValue] = useState<string>("");
+  const [showPasswordModalValue, setShowPasswordModalValue] = useState<boolean>(false);
+  const [isSavingPasswordModal, setIsSavingPasswordModal] = useState<boolean>(false);
+
+  const openQuickPasswordModal = (u: any) => {
+    setPasswordModalUser(u);
+    setPasswordModalValue("");
+    setShowPasswordModalValue(false);
+  };
+
+  const handleSaveQuickPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordModalUser || !passwordModalValue.trim()) return;
+    setIsSavingPasswordModal(true);
+    try {
+      const cleanPass = passwordModalValue.trim();
+      const isSelf = passwordModalUser.id === currentUser.id;
+      if (authToken && apiConnected) {
+        if (isSelf) {
+          await updateMyProfileApi(authToken, { password: cleanPass });
+        } else {
+          await updateUserApi(authToken, passwordModalUser.id, {
+            password: cleanPass,
+          });
+        }
+        await refreshUsers();
+      }
+      addAuditLog(
+        "Password alterada",
+        `${passwordModalUser.name} (${passwordModalUser.email})`,
+        "Utilizadoras"
+      );
+      setModalFeedback(
+        `Palavra-passe de ${passwordModalUser.name} alterada com sucesso!`
+      );
+      setPasswordModalUser(null);
+      setPasswordModalValue("");
+      setTimeout(() => setModalFeedback(null), 3500);
+    } catch (err: any) {
+      alert(err.message || "Erro ao alterar palavra-passe.");
+    } finally {
+      setIsSavingPasswordModal(false);
+    }
+  };
 
   const canEditUser = (u: any) =>
     u.id === currentUser.id || canManageUser(u);
@@ -3375,9 +3457,9 @@ PCN Advogadas · Plataforma Forense`;
           title: newTaskForm.title.trim(),
           description: newTaskForm.description.trim() || undefined,
           client_id: effectiveClientId,
-          task_type_id: selectedCat.id,
-          task_type_name: selectedCat.name,
-          hourly_rate: selectedCat.hourly_rate,
+          task_type_id: isCustomCat ? "__custom__" : selectedCat.id,
+          task_type_name: isCustomCat ? selectedCat.name : undefined,
+          hourly_rate: isCustomCat ? selectedCat.hourly_rate : undefined,
           assigned_to: isPool ? null : newTaskForm.assigned_to,
           due_date: newTaskForm.due_date ? `${newTaskForm.due_date}T18:00:00Z` : null,
           is_urgent_deadline: newTaskForm.priority === "Urgente",
@@ -3385,22 +3467,11 @@ PCN Advogadas · Plataforma Forense`;
           meta: metaPayload,
         });
 
-        if (created?.task_type?.id) {
-          selectedCat.id = created.task_type.id;
-          selectedCat.name = created.task_type.name || selectedCat.name;
-          if (created.task_type.hourly_rate !== undefined && created.task_type.hourly_rate !== null) {
-            selectedCat.hourly_rate = Number(created.task_type.hourly_rate);
-          }
-        }
-        if (
-          !serviceCategories.some(
-            (c) =>
-              c.id === selectedCat.id ||
-              c.name.trim().toLowerCase() === selectedCat.name.trim().toLowerCase()
-          )
-        ) {
-          persistCategoriesLocal([...serviceCategories, selectedCat]);
-        }
+        const resolvedTaskLabel = isCustomCat
+          ? selectedCat.name
+          : created?.task_type?.name || selectedCat.name;
+        const resolvedTaskTypeId = created?.task_type?.id || selectedCat.id;
+        // NUNCA auto-inserir descrições/tipos avulsos na Tabela de Serviços!
 
         if (initialDurationSec > 0 || mappedBackendSt !== "assigned") {
           try {
@@ -3420,8 +3491,16 @@ PCN Advogadas · Plataforma Forense`;
           description: created.description || "",
           client_id: created.client_id,
           client_name: selectedClient?.name || created.client?.name || "Cliente",
-          task_type: selectedCat.name,
-          task_type_id: selectedCat.id,
+          task_type: resolvedTaskLabel,
+          task_type_id: resolvedTaskTypeId,
+          custom_service_label: isCustomCat ? resolvedTaskLabel : undefined,
+          custom_hourly_rate: isCustomCat ? selectedCat.hourly_rate : undefined,
+          fee_amount:
+            !isCustomCat && selectedCat.pricing_mode === "fixed" && selectedCat.fixed_fee != null
+              ? Number(selectedCat.fixed_fee)
+              : created.fee_amount !== undefined && created.fee_amount !== null
+              ? Number(created.fee_amount)
+              : undefined,
           status: mappedBackendSt,
           v6_status: newTaskForm.v6_status,
           priority: newTaskForm.priority,
@@ -3489,13 +3568,15 @@ PCN Advogadas · Plataforma Forense`;
     }
   };
 
-  // ── CRUD de Categorias de Serviços & Valores (€/h) (Exclusivo Admin) ──
+  // ── CRUD de Categorias de Serviços & Valores (€/h ou Valor Fixo €) (Exclusivo Admin) ──
   const openCreateCategoryModal = () => {
     setEditingCategory(null);
     setCategoryForm({
       name: "",
       description: "",
+      pricing_mode: "hourly",
       hourly_rate: 120,
+      fixed_fee: 150,
       color: "#92006F",
     });
     setIsCategoryModalOpen(true);
@@ -3506,7 +3587,9 @@ PCN Advogadas · Plataforma Forense`;
     setCategoryForm({
       name: cat.name,
       description: cat.description || "",
-      hourly_rate: cat.hourly_rate,
+      pricing_mode: cat.pricing_mode === "fixed" ? "fixed" : "hourly",
+      hourly_rate: cat.hourly_rate ?? 120,
+      fixed_fee: cat.fixed_fee ?? cat.hourly_rate ?? 150,
       color: cat.color || "#92006F",
     });
     setIsCategoryModalOpen(true);
@@ -3516,7 +3599,9 @@ PCN Advogadas · Plataforma Forense`;
     e.preventDefault();
     const cleanName = categoryForm.name.trim();
     if (!cleanName) return;
+    const mode = categoryForm.pricing_mode === "fixed" ? "fixed" : "hourly";
     const cleanRate = Math.max(0, Number(categoryForm.hourly_rate) || 0);
+    const cleanFixed = Math.max(0, Number(categoryForm.fixed_fee) || 0);
     setIsSubmittingCategory(true);
 
     try {
@@ -3525,7 +3610,9 @@ PCN Advogadas · Plataforma Forense`;
           ...editingCategory,
           name: cleanName,
           description: categoryForm.description.trim(),
+          pricing_mode: mode,
           hourly_rate: cleanRate,
+          fixed_fee: mode === "fixed" ? cleanFixed : null,
           color: categoryForm.color || "#92006F",
         };
         if (authToken && apiConnected) {
@@ -3533,15 +3620,24 @@ PCN Advogadas · Plataforma Forense`;
             const fromApi = await updateTaskTypeApi(authToken, editingCategory.id, {
               name: cleanName,
               description: categoryForm.description.trim() || undefined,
+              pricing_mode: mode,
               hourly_rate: cleanRate,
+              fixed_fee: mode === "fixed" ? cleanFixed : null,
               color: categoryForm.color || "#92006F",
             });
             if (fromApi) {
               updatedCat = {
                 ...updatedCat,
                 id: fromApi.id || editingCategory.id,
+                pricing_mode: fromApi.pricing_mode === "fixed" ? "fixed" : mode,
                 hourly_rate:
                   fromApi.hourly_rate !== undefined ? Number(fromApi.hourly_rate) : cleanRate,
+                fixed_fee:
+                  fromApi.fixed_fee !== undefined && fromApi.fixed_fee !== null
+                    ? Number(fromApi.fixed_fee)
+                    : mode === "fixed"
+                    ? cleanFixed
+                    : null,
               };
             }
           } catch (apiErr) {
@@ -3553,7 +3649,6 @@ PCN Advogadas · Plataforma Forense`;
         );
         persistCategoriesLocal(nextList);
 
-        // Atualiza o nome da categoria nas tarefas associadas caso tenha mudado
         if (editingCategory.name !== cleanName) {
           setTasks((prev) =>
             prev.map((t) =>
@@ -3563,13 +3658,19 @@ PCN Advogadas · Plataforma Forense`;
             )
           );
         }
-        setModalFeedback(`Serviço "${cleanName}" atualizado (${cleanRate.toFixed(2)} €/h)!`);
+        const priceLabel =
+          mode === "fixed"
+            ? `Valor fixo ${cleanFixed.toFixed(2)} €`
+            : `${cleanRate.toFixed(2)} €/h`;
+        setModalFeedback(`Serviço "${cleanName}" atualizado (${priceLabel})!`);
       } else {
         let createdCat: ServiceCategory = {
           id: `tp_${Date.now()}`,
           name: cleanName,
           description: categoryForm.description.trim(),
+          pricing_mode: mode,
           hourly_rate: cleanRate,
+          fixed_fee: mode === "fixed" ? cleanFixed : null,
           default_billable: true,
           color: categoryForm.color || "#92006F",
         };
@@ -3578,7 +3679,9 @@ PCN Advogadas · Plataforma Forense`;
             const fromApi = await createTaskTypeApi(authToken, {
               name: cleanName,
               description: categoryForm.description.trim() || undefined,
+              pricing_mode: mode,
               hourly_rate: cleanRate,
+              fixed_fee: mode === "fixed" ? cleanFixed : null,
               default_billable: true,
               color: categoryForm.color || "#92006F",
             });
@@ -3587,8 +3690,15 @@ PCN Advogadas · Plataforma Forense`;
                 id: fromApi.id,
                 name: fromApi.name || cleanName,
                 description: fromApi.description || categoryForm.description.trim(),
+                pricing_mode: fromApi.pricing_mode === "fixed" ? "fixed" : mode,
                 hourly_rate:
                   fromApi.hourly_rate !== undefined ? Number(fromApi.hourly_rate) : cleanRate,
+                fixed_fee:
+                  fromApi.fixed_fee !== undefined && fromApi.fixed_fee !== null
+                    ? Number(fromApi.fixed_fee)
+                    : mode === "fixed"
+                    ? cleanFixed
+                    : null,
                 default_billable: true,
                 color: fromApi.color || categoryForm.color || "#92006F",
               };
@@ -3599,7 +3709,11 @@ PCN Advogadas · Plataforma Forense`;
         }
         const nextList = [...serviceCategories, createdCat];
         persistCategoriesLocal(nextList);
-        setModalFeedback(`Novo serviço "${cleanName}" (${cleanRate.toFixed(2)} €/h) adicionado!`);
+        const priceLabel =
+          mode === "fixed"
+            ? `Valor fixo ${cleanFixed.toFixed(2)} €`
+            : `${cleanRate.toFixed(2)} €/h`;
+        setModalFeedback(`Novo serviço "${cleanName}" (${priceLabel}) adicionado!`);
       }
       setTimeout(() => setModalFeedback(null), 3500);
       setIsCategoryModalOpen(false);
@@ -3611,17 +3725,25 @@ PCN Advogadas · Plataforma Forense`;
     }
   };
 
-  const handleQuickUpdateCategoryRate = async (cat: ServiceCategory, newRate: number) => {
-    const cleanRate = Math.max(0, isNaN(newRate) ? 0 : newRate);
+  const handleQuickUpdateCategoryRate = async (cat: ServiceCategory, newVal: number) => {
+    const cleanVal = Math.max(0, isNaN(newVal) ? 0 : newVal);
+    const isFixed = cat.pricing_mode === "fixed";
     const nextList = serviceCategories.map((c) =>
-      c.id === cat.id ? { ...c, hourly_rate: cleanRate } : c
+      c.id === cat.id
+        ? isFixed
+          ? { ...c, fixed_fee: cleanVal }
+          : { ...c, hourly_rate: cleanVal }
+        : c
     );
     persistCategoriesLocal(nextList);
     if (authToken && apiConnected) {
-      updateTaskTypeApi(authToken, cat.id, { hourly_rate: cleanRate }).catch(() => { });
+      updateTaskTypeApi(
+        authToken,
+        cat.id,
+        isFixed ? { fixed_fee: cleanVal, pricing_mode: "fixed" } : { hourly_rate: cleanVal }
+      ).catch(() => { });
     }
 
-    // Atualiza dinamicamente os honorários das tarefas associadas a esta categoria e guarda na base
     const nextPrices: Record<string, number> = { ...feeTaskPrices };
     const affectedClients = new Set<string>();
     for (const t of tasks) {
@@ -3629,11 +3751,13 @@ PCN Advogadas · Plataforma Forense`;
         t.task_type_id === cat.id ||
         t.task_type.trim().toLowerCase() === cat.name.trim().toLowerCase()
       ) {
-        nextPrices[t.id] = calculateFeeFromSeconds(
-          t.total_duration_seconds || 0,
-          cleanRate,
-          billingRoundingMinutes
-        );
+        nextPrices[t.id] = isFixed
+          ? cleanVal
+          : calculateFeeFromSeconds(
+              t.total_duration_seconds || 0,
+              cleanVal,
+              billingRoundingMinutes
+            );
         if (t.client_id) affectedClients.add(t.client_id);
       }
     }
@@ -3650,19 +3774,21 @@ PCN Advogadas · Plataforma Forense`;
   };
 
   const handleDeleteCategory = async (cat: ServiceCategory) => {
+    if (serviceCategories.length <= 1) {
+      alert("Deve existir pelo menos uma categoria de serviço ativa no sistema.");
+      return;
+    }
     const usedCount = tasks.filter(
       (t) =>
         t.task_type_id === cat.id ||
         t.task_type.trim().toLowerCase() === cat.name.trim().toLowerCase()
     ).length;
-    if (usedCount > 0) {
-      alert(
-        `Não é possível eliminar a categoria "${cat.name}" porque existem ${usedCount} tarefa(s) associadas a este serviço. Pode editar o nome ou o valor (€/h).`
-      );
-      return;
-    }
-    if (serviceCategories.length <= 1) {
-      alert("Deve existir pelo menos uma categoria de serviço ativa no sistema.");
+    if (
+      usedCount > 0 &&
+      !window.confirm(
+        `Existem ${usedCount} tarefa(s) associadas a "${cat.name}". Deseja remover este serviço da Tabela de Serviços (as tarefas preservarão a sua designação)?`
+      )
+    ) {
       return;
     }
     const nextList = serviceCategories.filter((c) => c.id !== cat.id);
@@ -3670,7 +3796,7 @@ PCN Advogadas · Plataforma Forense`;
     if (authToken && apiConnected) {
       deleteTaskTypeApi(authToken, cat.id).catch(() => { });
     }
-    setModalFeedback(`Categoria de serviço "${cat.name}" removida com sucesso.`);
+    setModalFeedback(`Serviço "${cat.name}" removido da Tabela de Serviços.`);
     setTimeout(() => setModalFeedback(null), 3500);
   };
 
@@ -4465,20 +4591,20 @@ PCN Advogadas · Plataforma Forense`;
       sub: "Modelo Editorial V3 · discriminação de tarefas, despesas, IVA 23%, provisões e saldo final.",
     },
     reports: {
-      title: "Relatório PCN",
-      sub: "Análise de produtividade, distribuição de estados, clientes mais trabalhados e tempo dedicado.",
+      title: "Relatório Diário PCN",
+      sub: "Briefing matinal das 09h00 · tarefas que exigem atenção, resumo da véspera por advogada e fluxo atual.",
     },
     attendance: {
-      title: "Gestão de Assiduidade",
-      sub: "Mapa de Assiduidade das Colaboradoras PCN · resumo individual, resumo geral e exportação.",
+      title: "Assiduidade & Desempenho",
+      sub: "Mapa de assiduidade (8h/dia), desempenho diário/semanal/mensal e súmula automática do 1.º dia útil.",
     },
     history: {
       title: "Histórico PCN",
       sub: "Registo cronológico de ações, alterações de tarefas, clientes, agenda e assiduidade.",
     },
     services: {
-      title: "Tabela de Serviços (€/h)",
-      sub: "Configuração administrativa de categorias forenses e tarifas horárias.",
+      title: "Tabela de Serviços",
+      sub: "Catálogo forense exclusivo da Direção · tarifa horária (€/h) ou montante fixo orçamentado (€).",
     },
     archived: {
       title: "Tarefas Arquivadas",
@@ -4514,9 +4640,9 @@ PCN Advogadas · Plataforma Forense`;
     badge?: number;
   }> = [
     { id: "feenotes", icon: <FileText className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Notas de Honorários" },
-    { id: "reports", icon: <BarChart3 className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Relatório PCN" },
-    { id: "attendance", icon: <ClipboardList className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Gestão de Assiduidade" },
-    { id: "services", icon: <Settings className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Tabela de Serviços (€/h)" },
+    { id: "reports", icon: <BarChart3 className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Relatório Diário PCN" },
+    { id: "attendance", icon: <ClipboardList className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Assiduidade & Desempenho" },
+    { id: "services", icon: <Settings className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Tabela de Serviços" },
     { id: "archived", icon: <Archive className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Tarefas Arquivadas", badge: archivedTasksCount },
     { id: "users", icon: <UserCog className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Utilizadoras & Acessos" },
     { id: "history", icon: <History className="w-[18px] h-[18px]" strokeWidth={1.6} />, label: "Histórico PCN" },
@@ -5134,11 +5260,23 @@ PCN Advogadas · Plataforma Forense`;
             />
           )}
 
-          {/* 6: NOTAS DE HONORÁRIOS (MODELO EDITORIAL V3-3 PDF + EXCEL) */}
+          {/* 6: NOTAS DE HONORÁRIOS (V5.2 + MODELO EDITORIAL V3 PDF + EXCEL + ARQUIVO) */}
           {activeTab === "feenotes" && isAdmin && (
             <FeeNotesV6Tab
+              authToken={authToken}
+              apiConnected={apiConnected}
               clients={effectiveClients}
               tasks={effectiveTasks.filter((t) => t.status !== "archived")}
+              onTasksBilledChange={(billedIds, noteId, billed) => {
+                const idSet = new Set(billedIds);
+                setTasks((prev) =>
+                  prev.map((t) =>
+                    idSet.has(t.id)
+                      ? { ...t, fee_note_id: noteId, is_billed: billed }
+                      : t
+                  )
+                );
+              }}
               serviceCategories={serviceCategories}
               selectedFeeClient={selectedFeeClient || effectiveClients[0]?.id || ""}
               setSelectedFeeClient={setSelectedFeeClient}
@@ -5160,207 +5298,23 @@ PCN Advogadas · Plataforma Forense`;
             />
           )}
 
-          {/* 7: RELATÓRIO PCN (ADMIN / DIREÇÃO) */}
+          {/* 7: RELATÓRIO DIÁRIO PCN · 09h00 (ADMIN / DIREÇÃO) */}
           {activeTab === "reports" && isAdmin && (
-            <div>
-              <div className="v6-grid-4">
-                <div className="v6-card v6-metric">
-                  <div>
-                    <div className="label">Clientes registados</div>
-                    <div className="num">{effectiveClients.length}</div>
-                    <div className="foot">Base total de clientes</div>
-                  </div>
-                  <div className="v6-circle">◈</div>
-                </div>
-                <div className="v6-card v6-metric">
-                  <div>
-                    <div className="label">Tarefas totais</div>
-                    <div className="num">{effectiveTasks.filter((t) => t.status !== "archived").length}</div>
-                    <div className="foot">Registos operacionais</div>
-                  </div>
-                  <div className="v6-circle">✓</div>
-                </div>
-                <div className="v6-card v6-metric">
-                  <div>
-                    <div className="label">Concluídas</div>
-                    <div className="num">
-                      {
-                        effectiveTasks.filter(
-                          (t) => t.status !== "archived" && getTaskV6Status(t) === "Concluída"
-                        ).length
-                      }
-                    </div>
-                    <div className="foot">Trabalho fechado</div>
-                  </div>
-                  <div className="v6-circle">★</div>
-                </div>
-                <div className="v6-card v6-metric">
-                  <div>
-                    <div className="label">Tempo registado</div>
-                    <div className="num text-[24px]!">
-                      {(() => {
-                        const sec = effectiveTasks.reduce(
-                          (acc, t) => acc + (t.total_duration_seconds || 0),
-                          0
-                        );
-                        return `${Math.floor(sec / 3600)}h ${String(
-                          Math.floor((sec % 3600) / 60)
-                        ).padStart(2, "0")}m`;
-                      })()}
-                    </div>
-                    <div className="foot">Soma de todas as tarefas</div>
-                  </div>
-                  <div className="v6-circle">⏱</div>
-                </div>
-              </div>
-
-              <div className="v6-grid-2">
-                <div className="v6-card">
-                  <div className="v6-section-head">
-                    <div>
-                      <h3>Produtividade por membro</h3>
-                      <p>Total de tarefas, estados e tempo acumulado por colaboradora</p>
-                    </div>
-                  </div>
-                  <div className="v6-table-wrap">
-                    <table className="v6-table">
-                      <thead>
-                        <tr>
-                          <th>Membro</th>
-                          <th>Total</th>
-                          <th>Em curso</th>
-                          <th>Concluídas</th>
-                          <th>Horas</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {effectiveUsers.map((u) => {
-                          const list = effectiveTasks.filter(
-                            (t) =>
-                              t.status !== "archived" &&
-                              (t.assigned_to === u.id ||
-                                (t.lawyer_name &&
-                                  u.name.toLowerCase().includes(t.lawyer_name.toLowerCase())))
-                          );
-                          const sec = list.reduce(
-                            (acc, t) => acc + (t.total_duration_seconds || 0),
-                            0
-                          );
-                          return (
-                            <tr key={u.id}>
-                              <td>
-                                <strong>{u.name}</strong>
-                                <div className="v6-muted text-xs">
-                                  {ROLE_LABELS[u.role] || "Advogada"}
-                                </div>
-                              </td>
-                              <td>{list.length}</td>
-                              <td>
-                                {list.filter((t) => getTaskV6Status(t) === "Em curso").length}
-                              </td>
-                              <td>
-                                {list.filter((t) => getTaskV6Status(t) === "Concluída").length}
-                              </td>
-                              <td className="font-mono font-bold">
-                                {Math.floor(sec / 3600)}h{" "}
-                                {String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}m
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <div className="v6-card">
-                  <div className="v6-section-head">
-                    <div>
-                      <h3>Distribuição por estado</h3>
-                      <p>Estado atual do fluxo de trabalho</p>
-                    </div>
-                  </div>
-                  <div className="v6-list">
-                    {V6_STATUS_LIST.map((st) => {
-                      const count = effectiveTasks.filter(
-                        (t) => t.status !== "archived" && getTaskV6Status(t) === st
-                      ).length;
-                      return (
-                        <div
-                          key={st}
-                          className="v6-item flex justify-between items-center"
-                        >
-                          <strong>{st}</strong>
-                          <span className={getV6BadgeClass(st)}>{count} tarefa(s)</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="v6-card">
-                <div className="v6-section-head">
-                  <div>
-                    <h3>Clientes mais trabalhados</h3>
-                    <p>Ordenação por tempo acumulado nas tarefas associadas</p>
-                  </div>
-                </div>
-                <div className="v6-table-wrap">
-                  <table className="v6-table">
-                    <thead>
-                      <tr>
-                        <th>N.º PCN</th>
-                        <th>Cliente</th>
-                        <th>Tarefas</th>
-                        <th>Horas dedicadas</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {effectiveClients
-                        .map((c, idx) => {
-                          const list = effectiveTasks.filter(
-                            (t) => t.client_id === c.id && t.status !== "archived"
-                          );
-                          const sec = list.reduce(
-                            (acc, t) => acc + (t.total_duration_seconds || 0),
-                            0
-                          );
-                          return {
-                            c,
-                            idx,
-                            tasksCount: list.length,
-                            sec,
-                          };
-                        })
-                        .sort((a, b) => b.sec - a.sec)
-                        .map(({ c, idx, tasksCount, sec }) => (
-                          <tr key={c.id}>
-                            <td>
-                              <span className="v6-badge wait">
-                                {c.number || `PCN ${String(idx + 1).padStart(4, "0")}`}
-                              </span>
-                            </td>
-                            <td>
-                              <strong>{c.name}</strong>
-                            </td>
-                            <td>{tasksCount}</td>
-                            <td className="font-mono font-bold text-[#59083e]">
-                              {Math.floor(sec / 3600)}h{" "}
-                              {String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}m
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            <DailyReportTab
+              authToken={authToken}
+              apiConnected={apiConnected}
+              tasks={effectiveTasks}
+              usersList={effectiveUsers}
+              onOpenTaskDetails={openTaskDetails}
+            />
           )}
 
-          {/* 8: GESTÃO DE ASSIDUIDADE (MAPA EXCEL COLABORADORAS PCN) */}
+          {/* 8: GESTÃO DE ASSIDUIDADE & DESEMPENHO */}
           {activeTab === "attendance" && isAdmin && (
             <AttendanceTab
+              authToken={authToken}
+              apiConnected={apiConnected}
+              tasks={effectiveTasks}
               records={attendanceRecords}
               usersList={effectiveUsers}
               onSaveRecord={(rec, isEdit) => {
@@ -5396,15 +5350,14 @@ PCN Advogadas · Plataforma Forense`;
             />
           )}
 
-          {/* 10: TABELA DE SERVIÇOS (€/h) (ADMIN) */}
+          {/* 10: TABELA DE SERVIÇOS (€/h ou Valor Fixo €) (ADMIN) */}
           {activeTab === "services" && isAdmin && (
             <div className="v6-card">
               <div className="v6-section-head">
                 <div>
-                  <h3>Tabela de Serviços & Tarifas Horárias (€/h)</h3>
+                  <h3>Tabela de Serviços (Valor/Hora €/h ou Valor Fixo €)</h3>
                   <p>
-                    Configure as categorias de serviços jurídicos utilizadas no cálculo automático de
-                    honorários.
+                    Catálogo oficial controlado exclusivamente pela Direção — associe tarifa horária (€/h) ou montante fixo orçamentado (€) independentemente do tempo.
                   </p>
                 </div>
                 <button
@@ -5412,7 +5365,7 @@ PCN Advogadas · Plataforma Forense`;
                   className="v6-btn primary"
                   onClick={openCreateCategoryModal}
                 >
-                  + Nova Categoria de Serviço
+                  + Novo Serviço na Tabela
                 </button>
               </div>
               <div className="v6-table-wrap">
@@ -5421,13 +5374,15 @@ PCN Advogadas · Plataforma Forense`;
                     <tr>
                       <th>Serviço / Categoria Forense</th>
                       <th>Descrição</th>
-                      <th>Valor Hora (€/h)</th>
+                      <th>Modalidade</th>
+                      <th>Valor (€/h ou Fixo €)</th>
                       <th>Tarefas Associadas</th>
                       <th className="text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody>
                     {serviceCategories.map((cat) => {
+                      const isFixed = cat.pricing_mode === "fixed";
                       const count = effectiveTasks.filter(
                         (t) =>
                           t.task_type_id === cat.id ||
@@ -5440,12 +5395,25 @@ PCN Advogadas · Plataforma Forense`;
                           </td>
                           <td className="v6-muted text-xs">{cat.description || "—"}</td>
                           <td>
+                            <span
+                              className={
+                                isFixed ? "v6-badge gold" : "v6-badge wait"
+                              }
+                            >
+                              {isFixed ? "Valor Fixo (€)" : "Valor/Hora (€/h)"}
+                            </span>
+                          </td>
+                          <td>
                             <div className="flex items-center gap-1.5">
                               <input
                                 type="number"
                                 min={0}
                                 step="5"
-                                value={cat.hourly_rate}
+                                value={
+                                  isFixed
+                                    ? cat.fixed_fee ?? 0
+                                    : cat.hourly_rate
+                                }
                                 onChange={(e) =>
                                   handleQuickUpdateCategoryRate(
                                     cat,
@@ -5454,7 +5422,9 @@ PCN Advogadas · Plataforma Forense`;
                                 }
                                 className="w-24 px-2.5 py-1.5 rounded-lg border border-[#ddd1cc] font-bold text-xs text-right"
                               />
-                              <span className="text-xs font-bold text-[#736872]">€/h</span>
+                              <span className="text-xs font-bold text-[#736872]">
+                                {isFixed ? "€ fixo" : "€/h"}
+                              </span>
                             </div>
                           </td>
                           <td>{count} tarefa(s)</td>
@@ -5640,7 +5610,15 @@ PCN Advogadas · Plataforma Forense`;
                                 className="v6-btn sm"
                                 onClick={() => openEditUserModal(u)}
                               >
-                                Alterar
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="v6-btn sm gold"
+                                onClick={() => openQuickPasswordModal(u)}
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                Alterar Password
                               </button>
                               <button
                                 type="button"
@@ -5654,12 +5632,21 @@ PCN Advogadas · Plataforma Forense`;
                                 className="v6-btn sm danger"
                                 onClick={() => setUserToDelete(u)}
                               >
-                                Remover
+                                <Trash2 className="w-3 h-3" />
+                                Eliminar
                               </button>
                             </div>
                           ) : u.id === currentUser.id ? (
-                            <div className="flex items-center justify-end gap-1.5">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
                               <span className="v6-muted text-xs mr-1">Sessão atual</span>
+                              <button
+                                type="button"
+                                className="v6-btn sm gold"
+                                onClick={() => openQuickPasswordModal(u)}
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                Alterar Password
+                              </button>
                               <button
                                 type="button"
                                 className="v6-btn sm"
@@ -6277,46 +6264,121 @@ PCN Advogadas · Plataforma Forense`;
                   </div>
 
                   <div className="v6-field full">
-                    <label>Valor Hora (€/h) *</label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="relative flex-1 min-w-[160px]">
-                        <input
-                          type="number"
-                          min={0}
-                          step="5"
-                          required
-                          placeholder="120"
-                          value={categoryForm.hourly_rate}
-                          onChange={(e) =>
-                            setCategoryForm({
-                              ...categoryForm,
-                              hourly_rate: parseFloat(e.target.value) || 0,
-                            })
-                          }
-                          className="pr-12 font-mono font-bold"
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#736872] pointer-events-none">
-                          €/h
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {[80, 100, 120, 150].map((rate) => (
-                          <button
-                            key={rate}
-                            type="button"
-                            onClick={() =>
-                              setCategoryForm({ ...categoryForm, hourly_rate: rate })
-                            }
-                            className={`v6-btn sm ${
-                              Number(categoryForm.hourly_rate) === rate ? "gold" : ""
-                            }`}
-                          >
-                            {rate} €/h
-                          </button>
-                        ))}
-                      </div>
+                    <label>Modalidade de Preço *</label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCategoryForm({ ...categoryForm, pricing_mode: "hourly" })
+                        }
+                        className={`v6-btn ${
+                          categoryForm.pricing_mode === "hourly" ? "primary" : ""
+                        }`}
+                      >
+                        ⏱ Valor / Hora (€/h)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCategoryForm({ ...categoryForm, pricing_mode: "fixed" })
+                        }
+                        className={`v6-btn ${
+                          categoryForm.pricing_mode === "fixed" ? "primary" : ""
+                        }`}
+                      >
+                        💶 Valor Fixo / Orçamentado (€)
+                      </button>
                     </div>
                   </div>
+
+                  {categoryForm.pricing_mode === "fixed" ? (
+                    <div className="v6-field full">
+                      <label>Montante Fixo da Tarefa / Orçamento (€) *</label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative flex-1 min-w-[160px]">
+                          <input
+                            type="number"
+                            min={0}
+                            step="5"
+                            required
+                            placeholder="250"
+                            value={categoryForm.fixed_fee}
+                            onChange={(e) =>
+                              setCategoryForm({
+                                ...categoryForm,
+                                fixed_fee: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="pr-12 font-mono font-bold"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#736872] pointer-events-none">
+                            €
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {[75, 150, 250, 500].map((val) => (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() =>
+                                setCategoryForm({ ...categoryForm, fixed_fee: val })
+                              }
+                              className={`v6-btn sm ${
+                                Number(categoryForm.fixed_fee) === val ? "gold" : ""
+                              }`}
+                            >
+                              {val} €
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-[#736872] mt-1 block">
+                        Aplicado integralmente na Nota de Honorários independentemente do tempo registado no cronómetro.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="v6-field full">
+                      <label>Valor Hora (€/h) *</label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative flex-1 min-w-[160px]">
+                          <input
+                            type="number"
+                            min={0}
+                            step="5"
+                            required
+                            placeholder="120"
+                            value={categoryForm.hourly_rate}
+                            onChange={(e) =>
+                              setCategoryForm({
+                                ...categoryForm,
+                                hourly_rate: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="pr-12 font-mono font-bold"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#736872] pointer-events-none">
+                            €/h
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {[80, 100, 120, 150].map((rate) => (
+                            <button
+                              key={rate}
+                              type="button"
+                              onClick={() =>
+                                setCategoryForm({ ...categoryForm, hourly_rate: rate })
+                              }
+                              className={`v6-btn sm ${
+                                Number(categoryForm.hourly_rate) === rate ? "gold" : ""
+                              }`}
+                            >
+                              {rate} €/h
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="v6-field full">
                     <label>Descrição / Âmbito do Serviço</label>
@@ -6401,6 +6463,14 @@ PCN Advogadas · Plataforma Forense`;
                       {isMaster && <option value="master">Master (TI)</option>}
                     </select>
                   </div>
+                  {newUserForm.role === "lawyer" && (
+                    <div className="v6-field full">
+                      <div className="bg-[#FAF8F5] border border-[#e6dcd5] rounded-lg px-3 py-2 text-xs text-[#59083e]">
+                        ✓ <strong>Acesso automático de Advogada:</strong> terá acesso apenas às secções de{" "}
+                        <strong>Painel de Direção</strong> até <strong>Agendas & Prazos</strong> (sem acesso nem visibilidade ao grupo Gestão PCN).
+                      </div>
+                    </div>
+                  )}
                   <div className="v6-field full">
                     <label>Palavra-passe *</label>
                     <div className="relative flex items-center">
@@ -6544,17 +6614,78 @@ PCN Advogadas · Plataforma Forense`;
           </div>
         )}
 
-        {/* ── MODAL: CONFIRMAR REMOÇÃO DE UTILIZADORA ── */}
+        {/* ── MODAL: ALTERAR PASSWORD DIRETA ── */}
+        {passwordModalUser && (
+          <div
+            className="v6-modal-backdrop"
+            onClick={() => setPasswordModalUser(null)}
+          >
+            <div className="v6-modal max-w-md!" onClick={(e) => e.stopPropagation()}>
+              <h3>Alterar Password: {passwordModalUser.name}</h3>
+              <p className="text-xs text-[#736872] mb-3">
+                Defina uma nova palavra-passe segura (mínimo de 12 caracteres, com maiúscula, minúscula e número/símbolo).
+              </p>
+              <form onSubmit={handleSaveQuickPassword}>
+                <div className="v6-form-grid">
+                  <div className="v6-field full">
+                    <label>Nova Palavra-passe *</label>
+                    <div className="relative flex items-center">
+                      <input
+                        type={showPasswordModalValue ? "text" : "password"}
+                        required
+                        minLength={12}
+                        placeholder="Ex.: Advogada2026!"
+                        value={passwordModalValue}
+                        onChange={(e) => setPasswordModalValue(e.target.value)}
+                        className="w-full pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPasswordModalValue((p) => !p)}
+                        className="absolute right-3 text-[#736872] hover:text-[#59083e] cursor-pointer"
+                        title={showPasswordModalValue ? "Ocultar" : "Mostrar"}
+                      >
+                        {showPasswordModalValue ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="v6-modal-actions">
+                  <button
+                    type="button"
+                    className="v6-btn"
+                    onClick={() => setPasswordModalUser(null)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingPasswordModal}
+                    className="v6-btn primary"
+                  >
+                    {isSavingPasswordModal ? "A guardar..." : "Guardar Nova Password"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ── MODAL: CONFIRMAR ELIMINAÇÃO DE UTILIZADORA ── */}
         {userToDelete && (
           <div className="v6-modal-backdrop" onClick={() => setUserToDelete(null)}>
             <div className="v6-modal max-w-md!" onClick={(e) => e.stopPropagation()}>
-              <h3>Remover Utilizadora</h3>
+              <h3>Eliminar Utilizadora</h3>
               <p className="text-sm text-[#28202a] mb-2">
-                Tem a certeza de que deseja remover a utilizadora{" "}
+                Tem a certeza de que deseja eliminar a utilizadora{" "}
                 <strong>"{userToDelete.name}"</strong> ({userToDelete.email})?
               </p>
               <p className="text-xs text-rose-700 font-bold">
-                Esta ação remove o acesso da utilizadora ao sistema.
+                A conta será eliminada permanentemente (as tarefas pendentes serão desatribuídas sem perda de dados).
               </p>
               <div className="v6-modal-actions">
                 <button
@@ -6570,7 +6701,7 @@ PCN Advogadas · Plataforma Forense`;
                   className="v6-btn danger"
                   onClick={handleConfirmDeleteUser}
                 >
-                  {isDeletingUser ? "A remover..." : "Remover Definitivamente"}
+                  {isDeletingUser ? "A eliminar..." : "Eliminar Utilizadora"}
                 </button>
               </div>
             </div>

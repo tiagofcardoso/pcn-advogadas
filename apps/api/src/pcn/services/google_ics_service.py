@@ -43,18 +43,14 @@ def validate_google_ics_url(url: str) -> str:
         return ""
     parsed = urllib.parse.urlparse(clean)
     if parsed.scheme != "https":
-        raise BusinessRuleViolation(
-            "O link iCal do Google Calendar deve começar por https://."
-        )
+        raise BusinessRuleViolation("O link iCal do Google Calendar deve começar por https://.")
     hostname = (parsed.hostname or "").lower()
     if hostname not in _ALLOWED_HOSTS:
         raise BusinessRuleViolation(
             "Apenas são permitidos links oficiais do Google Calendar (calendar.google.com)."
         )
     if not (parsed.path.endswith(".ics") or "/ical/" in parsed.path):
-        raise BusinessRuleViolation(
-            "O link deve ser o endereço iCal (.ics) do Google Calendar."
-        )
+        raise BusinessRuleViolation("O link deve ser o endereço iCal (.ics) do Google Calendar.")
     return clean
 
 
@@ -120,9 +116,19 @@ def _classify_google_event(title: str, description: str | None) -> str:
     combined = f"{title} {description or ''}".lower()
     if "prazo" in combined:
         return "Prazo"
-    if "férias" in combined or "ferias" in combined or "ausência" in combined or "ausencia" in combined:
+    if (
+        "férias" in combined
+        or "ferias" in combined
+        or "ausência" in combined
+        or "ausencia" in combined
+    ):
         return "Férias / Ausência"
-    if "diligência" in combined or "diligencia" in combined or "audiência" in combined or "audiencia" in combined:
+    if (
+        "diligência" in combined
+        or "diligencia" in combined
+        or "audiência" in combined
+        or "audiencia" in combined
+    ):
         return "Diligência"
     return "Compromisso"
 
@@ -190,9 +196,7 @@ def _download_ics_sync(url: str) -> str:
         return raw_bytes.decode(charset, errors="replace")
 
 
-async def fetch_google_ics_events(
-    url: str, force_refresh: bool = False
-) -> list[ParsedIcsEvent]:
+async def fetch_google_ics_events(url: str, force_refresh: bool = False) -> list[ParsedIcsEvent]:
     """Fetches and caches Google Calendar events from the validated .ics feed."""
     clean_url = validate_google_ics_url(url)
     if not clean_url:

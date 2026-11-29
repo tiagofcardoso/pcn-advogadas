@@ -228,4 +228,3 @@ async def notify_task_overtime(
         task_id=task_id,
         duration_seconds=duration_seconds,
     )
-

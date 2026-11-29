@@ -4,7 +4,6 @@ import base64
 import hashlib
 import hmac
 import io
-import re
 import secrets
 import string
 import uuid

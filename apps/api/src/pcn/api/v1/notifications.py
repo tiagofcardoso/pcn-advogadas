@@ -134,9 +134,7 @@ async def create_redistribution_notices(
         TaskRedistributionNotice(
             **common, target_user_id=from_user.id, role_in_change="previous_owner"
         ),
-        TaskRedistributionNotice(
-            **common, target_user_id=to_user.id, role_in_change="new_owner"
-        ),
+        TaskRedistributionNotice(**common, target_user_id=to_user.id, role_in_change="new_owner"),
     ]
     session.add_all(notices)
     await session.commit()

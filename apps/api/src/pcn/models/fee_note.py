@@ -1,8 +1,9 @@
 """Fee Note (Nota de Honorários) ORM models."""
 
+import json
 from datetime import datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     DateTime,
@@ -57,6 +58,17 @@ class FeeNote(Base, TimestampMixin):
     issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def meta(self) -> dict[str, Any]:
+        if not self.metadata_json:
+            return {}
+        try:
+            parsed = json.loads(self.metadata_json)
+            return parsed if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError):
+            return {}
 
     client: Mapped["Client"] = relationship("Client", back_populates="fee_notes")
     tasks: Mapped[list["Task"]] = relationship("Task", back_populates="fee_note")
@@ -82,7 +94,14 @@ class FeeNoteItem(Base):
     date: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     lawyer_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    hours_label: Mapped[str | None] = mapped_column(String(50), nullable=True)
     duration_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    documented_expenses: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), nullable=False
+    )
+    undocumented_expenses: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0.00"), nullable=False
+    )
     amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 

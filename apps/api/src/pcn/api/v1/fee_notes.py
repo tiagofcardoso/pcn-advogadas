@@ -3,7 +3,7 @@
 import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from pcn.schemas.fee_note import (
     FeeNoteCreate,
     FeeNotePriceItemRequest,
     FeeNoteRead,
+    FeeNoteUpdate,
     UnbilledTaskItem,
 )
 from pcn.services.fee_note_service import FeeNoteService
@@ -27,7 +28,7 @@ async def list_fee_notes(
     session: Annotated[AsyncSession, Depends(get_session)],
     client_id: str | None = None,
 ) -> list[FeeNoteRead]:
-    """Lista as Notas de Honorários guardadas na base de dados (opcionalmente filtradas por cliente)."""
+    """Lista o Arquivo de Notas de Honorários por ordem cronológica (opcionalmente por cliente)."""
     fee_svc = FeeNoteService(session)
     notes = await fee_svc.list_fee_notes(admin, client_id)
     return [FeeNoteRead.model_validate(n) for n in notes]
@@ -35,11 +36,11 @@ async def list_fee_notes(
 
 @router.get("/unbilled-tasks", response_model=list[UnbilledTaskItem])
 async def list_unbilled_tasks(
-    client_id: str,
     admin: Annotated[User, Depends(require_admin)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    client_id: str | None = None,
 ) -> list[UnbilledTaskItem]:
-    """Lista todas as tarefas concluídas de um cliente que ainda não foram faturadas."""
+    """Lista todas as tarefas concluídas ainda não faturadas (por cliente ou globais)."""
     fee_svc = FeeNoteService(session)
     return await fee_svc.list_unbilled_tasks(admin, client_id)
 
@@ -50,7 +51,7 @@ async def create_draft(
     admin: Annotated[User, Depends(require_admin)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> FeeNoteRead:
-    """Cria ou atualiza um rascunho de Nota de Honorários a partir das tarefas e valores do cliente."""
+    """Cria ou atualiza um rascunho de Nota de Honorários."""
     fee_svc = FeeNoteService(session)
     note = await fee_svc.create_draft(admin, body)
     return FeeNoteRead.model_validate(note)
@@ -71,6 +72,35 @@ async def get_fee_note(
     return FeeNoteRead.model_validate(note)
 
 
+@router.patch("/{note_id}", response_model=FeeNoteRead)
+async def update_fee_note(
+    note_id: str,
+    body: FeeNoteUpdate,
+    admin: Annotated[User, Depends(require_admin)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> FeeNoteRead:
+    """Permite editar Notas de Honorários em preparação ou já emitidas (retificação sem perder bloqueio)."""
+    fee_svc = FeeNoteService(session)
+    note = await fee_svc.update_fee_note(admin, note_id, body)
+    return FeeNoteRead.model_validate(note)
+
+
+@router.delete("/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_fee_note(
+    note_id: str,
+    admin: Annotated[User, Depends(require_admin)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    release_tasks: bool = Query(
+        False,
+        description="Se True, liberta tarefas para nova faturação; se False em notas emitidas, mantém tarefas como faturadas.",
+    ),
+) -> Response:
+    """Elimina uma Nota de Honorários do arquivo."""
+    fee_svc = FeeNoteService(session)
+    await fee_svc.delete_fee_note(admin, note_id, release_tasks=release_tasks)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.patch("/{note_id}/price-item", response_model=FeeNoteRead)
 async def update_item_price(
     note_id: str,
@@ -78,7 +108,7 @@ async def update_item_price(
     admin: Annotated[User, Depends(require_admin)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> FeeNoteRead:
-    """A Dr.ª Patrícia define ou ajusta o preço (€) de cada tarefa observando os tempos gastos."""
+    """Define ou ajusta o preço (€) de cada tarefa numa nota em preparação ou arquivada."""
     fee_svc = FeeNoteService(session)
     note = await fee_svc.update_item_price(admin, note_id, body)
     return FeeNoteRead.model_validate(note)
@@ -90,7 +120,7 @@ async def issue_fee_note(
     admin: Annotated[User, Depends(require_admin)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> FeeNoteRead:
-    """Finaliza e emite a Nota de Honorários oficial (tranca valores para envio ao cliente)."""
+    """Finaliza e emite a Nota de Honorários oficial, arquivando-a e bloqueando as tarefas contra dupla faturação."""
     fee_svc = FeeNoteService(session)
     note = await fee_svc.issue_fee_note(admin, note_id)
     return FeeNoteRead.model_validate(note)

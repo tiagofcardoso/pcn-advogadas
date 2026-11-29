@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -53,7 +53,9 @@ class FeeNoteRepository(BaseRepository[FeeNote]):
         return result.scalars().all()
 
     async def next_reference_code(self, prefix: str = "NH") -> str:
-        current_year = datetime.utcnow().year
+        from datetime import UTC
+
+        current_year = datetime.now(UTC).year
         pattern = f"{prefix}-{current_year}-%"
         result = await self.session.execute(
             select(FeeNote.reference_code).where(FeeNote.reference_code.like(pattern))

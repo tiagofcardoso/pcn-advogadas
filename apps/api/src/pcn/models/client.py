@@ -34,7 +34,9 @@ class TaskType(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pricing_mode: Mapped[str] = mapped_column(String(20), default="hourly", nullable=False)
     hourly_rate: Mapped[float] = mapped_column(Numeric(10, 2), default=120.0, nullable=False)
+    fixed_fee: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
     default_billable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     color: Mapped[str] = mapped_column(String(100), default="#92006F", nullable=False)
 

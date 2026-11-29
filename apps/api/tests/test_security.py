@@ -54,7 +54,9 @@ async def office() -> dict[str, dict[str, str]]:
 
         # Client created by the Direção, used by the task tests.
         res = await ac.post(
-            f"{API}/clients", json={"name": "Cliente Teste"}, headers=_auth(people["patricia"]["token"])
+            f"{API}/clients",
+            json={"name": "Cliente Teste"},
+            headers=_auth(people["patricia"]["token"]),
         )
         assert res.status_code == 201, res.text
         people["client"] = {"id": res.json()["id"]}
@@ -111,35 +113,54 @@ async def test_lawyer_can_only_create_and_work_on_own_tasks(office):
     async with _client() as ac:
         own = await ac.post(
             f"{API}/tasks",
-            json={"client_id": client_id, "task_type_id": "tp_1", "title": "Tarefa da Inês",
-                  "assigned_to": ines["id"]},
+            json={
+                "client_id": client_id,
+                "task_type_id": "tp_1",
+                "title": "Tarefa da Inês",
+                "assigned_to": ines["id"],
+            },
             headers=_auth(ines["token"]),
         )
         assert own.status_code == 201, own.text
         own_id = own.json()["id"]
-        assert (await ac.post(f"{API}/timer/{own_id}/start", headers=_auth(ines["token"]))).status_code == 200
+        assert (
+            await ac.post(f"{API}/timer/{own_id}/start", headers=_auth(ines["token"]))
+        ).status_code == 200
 
         other = await ac.post(
             f"{API}/tasks",
-            json={"client_id": client_id, "task_type_id": "tp_1", "title": "Tarefa da Patrícia",
-                  "assigned_to": patricia["id"]},
+            json={
+                "client_id": client_id,
+                "task_type_id": "tp_1",
+                "title": "Tarefa da Patrícia",
+                "assigned_to": patricia["id"],
+            },
             headers=_auth(patricia["token"]),
         )
         other_id = other.json()["id"]
 
         h = _auth(ines["token"])
         assert (await ac.post(f"{API}/timer/{other_id}/start", headers=h)).status_code == 403
-        assert (await ac.patch(f"{API}/tasks/{other_id}", json={"title": "x" * 5}, headers=h)).status_code == 403
+        # Lawyers cannot change restricted fields (client_id, task_type_id, backlog/archive) on tasks
+        assert (
+            await ac.patch(f"{API}/tasks/{other_id}", json={"client_id": "cli_other"}, headers=h)
+        ).status_code == 403
         assert (await ac.delete(f"{API}/tasks/{own_id}", headers=h)).status_code == 403
         assert (await ac.post(f"{API}/tasks/{own_id}/archive", headers=h)).status_code == 403
-        assert (await ac.post(f"{API}/tasks/{other_id}/notify-overtime", headers=h)).status_code == 403
-        assert (await ac.post(f"{API}/clients", json={"name": "Novo"}, headers=h)).status_code == 403
+        assert (
+            await ac.post(f"{API}/tasks/{other_id}/notify-overtime", headers=h)
+        ).status_code == 403
+        assert (
+            await ac.post(f"{API}/clients", json={"name": "Novo"}, headers=h)
+        ).status_code == 403
         assert (await ac.get(f"{API}/fee-notes", headers=h)).status_code == 403
         assert (await ac.post(f"{API}/system/clear-demo-data", headers=h)).status_code == 403
         assert (await ac.get(f"{API}/users", headers=h)).status_code == 200  # read stays open
 
         # Direção keeps full control.
-        assert (await ac.delete(f"{API}/tasks/{other_id}", headers=_auth(patricia["token"]))).status_code == 204
+        assert (
+            await ac.delete(f"{API}/tasks/{other_id}", headers=_auth(patricia["token"]))
+        ).status_code == 204
 
 
 # ───────────────────────── Lockout, unlock, suspension ─────────────────────────
@@ -149,16 +170,23 @@ async def test_five_wrong_passwords_lock_until_admin_unlocks(office):
     admin = _auth(office["patricia"]["token"])
     async with _client() as ac:
         created = await ac.post(
-            f"{API}/users", json={"name": "Advogada Lock", "email": "lock@pcnadvogadas.pt"}, headers=admin
+            f"{API}/users",
+            json={"name": "Advogada Lock", "email": "lock@pcnadvogadas.pt"},
+            headers=admin,
         )
         assert created.status_code == 201
         user_id, temp = created.json()["id"], created.json()["temporary_password"]
 
         for _ in range(5):
-            res = await ac.post(f"{API}/auth/login", json={"email": "lock@pcnadvogadas.pt", "password": "Errada-123456!"})
+            res = await ac.post(
+                f"{API}/auth/login",
+                json={"email": "lock@pcnadvogadas.pt", "password": "Errada-123456!"},
+            )
             assert res.status_code == 401
 
-        locked = await ac.post(f"{API}/auth/login", json={"email": "lock@pcnadvogadas.pt", "password": temp})
+        locked = await ac.post(
+            f"{API}/auth/login", json={"email": "lock@pcnadvogadas.pt", "password": temp}
+        )
         assert locked.status_code == 401
         assert locked.json()["code"] == "account_locked"
 
@@ -166,13 +194,19 @@ async def test_five_wrong_passwords_lock_until_admin_unlocks(office):
         assert listed[user_id]["locked_until"] is not None
 
         assert (await ac.post(f"{API}/users/{user_id}/unlock", headers=admin)).status_code == 200
-        ok = await ac.post(f"{API}/auth/login", json={"email": "lock@pcnadvogadas.pt", "password": temp})
+        ok = await ac.post(
+            f"{API}/auth/login", json={"email": "lock@pcnadvogadas.pt", "password": temp}
+        )
         assert ok.status_code == 200
         token = ok.json()["access_token"]
 
-        assert (await ac.patch(f"{API}/users/{user_id}", json={"is_active": False}, headers=admin)).status_code == 200
+        assert (
+            await ac.patch(f"{API}/users/{user_id}", json={"is_active": False}, headers=admin)
+        ).status_code == 200
         assert (await ac.get(f"{API}/auth/me", headers=_auth(token))).status_code == 401
-        again = await ac.post(f"{API}/auth/login", json={"email": "lock@pcnadvogadas.pt", "password": temp})
+        again = await ac.post(
+            f"{API}/auth/login", json={"email": "lock@pcnadvogadas.pt", "password": temp}
+        )
         assert again.status_code == 401
 
 
@@ -183,17 +217,33 @@ async def test_master_hierarchy(office):
     patricia, tiago, ines = office["patricia"], office["tiago"], office["ines"]
     async with _client() as ac:
         p = _auth(patricia["token"])
-        assert (await ac.patch(f"{API}/users/{tiago['id']}", json={"is_active": False}, headers=p)).status_code == 403
-        assert (await ac.patch(f"{API}/users/{ines['id']}", json={"role": "master"}, headers=p)).status_code == 403
-        assert (await ac.patch(f"{API}/users/{patricia['id']}", json={"is_active": False}, headers=p)).status_code == 403
         assert (
-            await ac.post(f"{API}/users", json={"name": "Outro TI", "email": "ti@x.pt", "role": "master"}, headers=p)
+            await ac.patch(f"{API}/users/{tiago['id']}", json={"is_active": False}, headers=p)
+        ).status_code == 403
+        assert (
+            await ac.patch(f"{API}/users/{ines['id']}", json={"role": "master"}, headers=p)
+        ).status_code == 403
+        assert (
+            await ac.patch(f"{API}/users/{patricia['id']}", json={"is_active": False}, headers=p)
+        ).status_code == 403
+        assert (
+            await ac.post(
+                f"{API}/users",
+                json={"name": "Outro TI", "email": "ti@x.pt", "role": "master"},
+                headers=p,
+            )
         ).status_code == 403
 
         t = _auth(tiago["token"])
         assert (await ac.get(f"{API}/fee-notes", headers=t)).status_code == 200
-        assert (await ac.patch(f"{API}/users/{patricia['id']}", json={"name": "Dr.ª Patrícia C."}, headers=t)).status_code == 200
-        assert (await ac.patch(f"{API}/users/{tiago['id']}", json={"role": "lawyer"}, headers=t)).status_code == 403
+        assert (
+            await ac.patch(
+                f"{API}/users/{patricia['id']}", json={"name": "Dr.ª Patrícia C."}, headers=t
+            )
+        ).status_code == 200
+        assert (
+            await ac.patch(f"{API}/users/{tiago['id']}", json={"role": "lawyer"}, headers=t)
+        ).status_code == 403
 
 
 # ───────────────────────── Config & transport ─────────────────────────

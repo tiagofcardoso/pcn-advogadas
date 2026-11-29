@@ -130,7 +130,9 @@ class AuthService:
         is_valid, new_hash = verify_password(req.password, user.password_hash)
         if not is_valid:
             await self._register_failure(user, now, client_ip)
-            raise AuthenticationError("Credenciais inválidas. Verifique o utilizador e a palavra-passe.")
+            raise AuthenticationError(
+                "Credenciais inválidas. Verifique o utilizador e a palavra-passe."
+            )
 
         if new_hash:
             user.password_hash = new_hash
@@ -275,7 +277,9 @@ class AuthService:
         secret = self.totp.decrypt(user.totp_secret_enc)
         step = self.totp.verify(secret, code, now, last_used_step=None)
         if step is None:
-            raise BusinessRuleViolation("Código 2FA incorreto ou expirado.", code="invalid_mfa_code")
+            raise BusinessRuleViolation(
+                "Código 2FA incorreto ou expirado.", code="invalid_mfa_code"
+            )
 
         user.is_totp_enabled = True
         user.totp_last_step = step

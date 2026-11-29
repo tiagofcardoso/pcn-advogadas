@@ -12,7 +12,7 @@ from pcn.core.security import (
     hash_password,
     validate_password_policy,
 )
-from pcn.domain.enums import ADMIN_ROLES, AuditAction, UserRole
+from pcn.domain.enums import AuditAction, UserRole
 from pcn.models.audit_log import AuditLog
 from pcn.models.task import Task
 from pcn.models.task_time_session import TaskTimeSession
@@ -47,10 +47,8 @@ class UserService:
     def _ensure_can_manage(actor: User, target: User) -> None:
         if actor.role == UserRole.MASTER:
             return
-        if target.role in ADMIN_ROLES and target.id != actor.id:
-            raise PermissionDenied(
-                "Apenas a equipa de TI (Master) pode gerir contas da Direção ou de TI."
-            )
+        if target.role == UserRole.MASTER:
+            raise PermissionDenied("Apenas a equipa de TI (Master) pode gerir contas Master (TI).")
 
     @staticmethod
     def _ensure_can_assign_role(actor: User, role: UserRole) -> None:
