@@ -754,8 +754,9 @@ export default function App() {
 
   const handleDeleteEventFromAnyTab = async (id: string) => {
     if (id.startsWith("task_deadline_")) return;
-    const target = events.find((x) => x.id === id);
+    const target = events.find((x) => x.id === id) || googleIcsEvents.find((x) => x.id === id);
     updateEvents(events.filter((x) => x.id !== id));
+    setGoogleIcsEvents((prev) => prev.filter((x) => x.id !== id));
     if (authToken && apiConnected && !id.startsWith("ev_") && !id.startsWith("evt_")) {
       try {
         await deleteEventApi(authToken, id);
@@ -770,7 +771,7 @@ export default function App() {
         `${target.title} (${target.date})`,
         "Agendas e Prazos"
       );
-      setModalFeedback(`Registo "${target.title}" removido da agenda.`);
+      setModalFeedback(`Registo "${target.title}" removido com sucesso.`);
       setTimeout(() => setModalFeedback(null), 3500);
     }
   };
