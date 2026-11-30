@@ -480,7 +480,7 @@ export default function App() {
     syncGoogleIcsNow(authToken, false);
     const id = setInterval(() => {
       syncGoogleIcsNow(authToken, false);
-    }, 30000);
+    }, 60000);
     return () => clearInterval(id);
   }, [isAuthenticated, authToken, apiConnected]);
 

@@ -776,7 +776,7 @@ export function exportAttendanceCsv(
 // GOOGLE CALENDAR EMBED & UNIFIED EVENTS SYNC HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const DEFAULT_GCAL_ID = "https://calendar.google.com/calendar/u/0/r";
+export const DEFAULT_GCAL_ID = "pcnadvogadas@gmail.com";
 
 /**
  * Constrói o URL de incorporação (iframe) do Google Calendar.

@@ -104,7 +104,7 @@ export default function CalendarV6Tab({
   useEffect(() => {
     const timer = setInterval(() => {
       setIframeRefreshKey(Date.now());
-    }, 30000);
+    }, 60000);
     return () => clearInterval(timer);
   }, []);
 
@@ -121,7 +121,9 @@ export default function CalendarV6Tab({
       if (
         saved &&
         saved.trim() &&
-        saved.trim() !== "pt.portuguese#holiday@group.v.calendar.google.com"
+        saved.trim() !== "pt.portuguese#holiday@group.v.calendar.google.com" &&
+        !saved.includes("/calendar/u/0/r") &&
+        !saved.endsWith("/calendar/r")
       ) {
         setGcalId(saved.trim());
         setConfigInput(saved.trim());
@@ -726,16 +728,7 @@ export default function CalendarV6Tab({
               Calendário Geral PCN (Google Calendar)
             </h2>
             <p className="text-xs text-[#776f73] mt-0.5">
-              Sincronizado com{" "}
-              <a
-                href="https://calendar.google.com/calendar/u/0/r"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#92006f] font-semibold hover:underline"
-              >
-                https://calendar.google.com/calendar/u/0/r
-              </a>{" "}
-              (fuso horário Europe/Lisbon)
+              Sincronizado com <strong className="text-[#59083e]">pcnadvogadas@gmail.com</strong> (fuso horário Europe/Lisbon)
             </p>
           </div>
 
@@ -772,7 +765,7 @@ export default function CalendarV6Tab({
                 }}
                 disabled={googleIcsStatus.isSyncing}
                 className="v6-btn text-xs"
-                title="Atualizar eventos diretamente do Google Calendar (sincronização automática a cada 30s)"
+                title="Atualizar eventos diretamente do Google Calendar (sincronização automática a cada 60s)"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-[#59083e] ${
@@ -786,13 +779,14 @@ export default function CalendarV6Tab({
             )}
 
             <a
-              href="https://calendar.google.com/calendar/u/0/r"
+              href="https://calendar.google.com"
               target="_blank"
               rel="noopener noreferrer"
               className="v6-btn text-xs"
+              title="Abrir o Google Calendar oficial numa nova aba"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#92006f]" />
-              <span>Abrir Google Calendar (u/0/r)</span>
+              <span>Abrir Google Calendar</span>
             </a>
           </div>
         </div>

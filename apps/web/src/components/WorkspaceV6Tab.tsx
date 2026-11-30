@@ -181,7 +181,7 @@ export default function WorkspaceV6Tab({
           <p className="text-xs text-[#776f73] m-0">
             Sincronizado com{" "}
             <a
-              href="https://calendar.google.com/calendar/u/0/r"
+              href="https://calendar.google.com"
               target="_blank"
               rel="noopener noreferrer"
               className="text-[#92006f] font-semibold hover:underline"
@@ -216,7 +216,7 @@ export default function WorkspaceV6Tab({
             </div>
 
             <a
-              href="https://calendar.google.com/calendar/u/0/r"
+              href="https://calendar.google.com"
               target="_blank"
               rel="noopener noreferrer"
               className="v6-btn py-1 px-2.5 text-xs"
