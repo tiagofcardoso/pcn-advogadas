@@ -12,6 +12,7 @@ from pcn.models.user import User
 from pcn.repositories.client_repository import ClientRepository
 from pcn.repositories.event_repository import EventRepository
 from pcn.repositories.user_repository import UserRepository
+from pcn.services.google_calendar_service import GoogleCalendarService
 from pcn.schemas.event import (
     EventCreate,
     EventUpdate,
@@ -26,6 +27,7 @@ class DeadlineService:
         self.event_repo = EventRepository(session)
         self.user_repo = UserRepository(session)
         self.client_repo = ClientRepository(session)
+        self.gcal_svc = GoogleCalendarService()
 
     def calculate_deadline(
         self, req: JudicialDeadlineCalculateRequest
@@ -73,6 +75,18 @@ class DeadlineService:
             is_deadline=data.is_deadline,
             is_urgent_judicial=data.is_urgent_judicial,
         )
+        if self.gcal_svc.is_configured:
+            try:
+                g_id = await self.gcal_svc.create_event(
+                    title=event.title,
+                    description=event.description,
+                    starts_at=event.starts_at,
+                    ends_at=event.ends_at,
+                    location=event.location,
+                )
+                event.google_event_id = g_id
+            except Exception:
+                pass
         await self.event_repo.add(event)
         await self.session.commit()
         return await self.event_repo.get_by_id_with_relations(event.id) or event
@@ -108,6 +122,19 @@ class DeadlineService:
         if data.is_urgent_judicial is not None:
             event.is_urgent_judicial = data.is_urgent_judicial
 
+        if self.gcal_svc.is_configured and event.google_event_id:
+            try:
+                await self.gcal_svc.update_event(
+                    google_event_id=event.google_event_id,
+                    title=event.title,
+                    description=event.description,
+                    starts_at=event.starts_at,
+                    ends_at=event.ends_at,
+                    location=event.location,
+                )
+            except Exception:
+                pass
+
         await self.session.commit()
         return await self.event_repo.get_by_id_with_relations(event.id) or event
 
@@ -116,6 +143,11 @@ class DeadlineService:
         event = await self.event_repo.get_by_id(event_id)
         if not event:
             raise NotFound("Registo da agenda não encontrado.")
+        if self.gcal_svc.is_configured and event.google_event_id:
+            try:
+                await self.gcal_svc.delete_event(event.google_event_id)
+            except Exception:
+                pass
         await self.event_repo.delete(event)
         await self.session.commit()
 

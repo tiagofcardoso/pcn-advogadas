@@ -37,6 +37,7 @@ class Event(Base, TimestampMixin):
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_deadline: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_urgent_judicial: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    google_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
 
     owner: Mapped["User"] = relationship("User")
     client: Mapped[Optional["Client"]] = relationship("Client")

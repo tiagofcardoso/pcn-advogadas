@@ -81,6 +81,7 @@ class EventRead(BaseModel):
     location: str | None = None
     is_deadline: bool
     is_urgent_judicial: bool
+    google_event_id: str | None = None
     created_at: datetime
 
     client: ClientRead | None = None

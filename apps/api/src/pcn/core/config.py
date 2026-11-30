@@ -75,8 +75,10 @@ class Settings(BaseSettings):
     SMTP_FROM: str = "notificacoes@pcnadvogadas.pt"
     RESEND_API_KEY: str | None = None
 
-    # ── Google Calendar (.ics) Feed ──
+    # ── Google Calendar (.ics & Service Account API) ──
     GOOGLE_CALENDAR_ICS_URL: str | None = None
+    GOOGLE_SERVICE_ACCOUNT_JSON: SecretStr | None = None
+    GOOGLE_CALENDAR_ID: str = "pcnadvogadas@gmail.com"
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod

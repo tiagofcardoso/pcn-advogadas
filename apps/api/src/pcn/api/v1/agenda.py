@@ -21,6 +21,7 @@ from pcn.schemas.event import (
     JudicialDeadlineCalculateResponse,
 )
 from pcn.services.deadline_service import DeadlineService
+from pcn.services.google_calendar_service import GoogleCalendarService
 from pcn.services.google_ics_service import (
     fetch_google_ics_events,
     mask_ics_url,
@@ -185,8 +186,30 @@ async def list_google_ics_events(
     session: Annotated[AsyncSession, Depends(get_session)],
     force_refresh: bool = Query(False),
 ) -> GoogleIcsEventsResponse:
-    url, _ = await _resolve_ics_url(session)
     now_utc = datetime.now(UTC)
+    gcal_svc = GoogleCalendarService()
+    if gcal_svc.is_configured:
+        try:
+            api_events = await gcal_svc.list_events()
+            return GoogleIcsEventsResponse(
+                configured=True,
+                synced_at=now_utc,
+                events=[
+                    GoogleIcsEventItem(
+                        uid=e.uid,
+                        title=e.title,
+                        subtitle=e.subtitle,
+                        date=e.date,
+                        time=e.time,
+                        type=e.event_type,
+                    )
+                    for e in api_events
+                ],
+            )
+        except Exception as exc:
+            pass
+
+    url, _ = await _resolve_ics_url(session)
     if not url:
         return GoogleIcsEventsResponse(configured=False, synced_at=now_utc, events=[])
     try:
