@@ -1,0 +1,4 @@
+# Configuração de Conexão para Backup Redundante (PCN Advogadas)
+# Copie este ficheiro para .env.backup e preencha os valores.
+DATABASE_URL=postgresql://neondb_owner:SUA_SENHA@ep-bitter-boat-bb5zdlnc-pooler.c-15.us-east-1.aws.neon.tech/neondb?sslmode=require
+BACKUP_DIR=C:\Users\tiago\Backups\PCN_Advogadas
