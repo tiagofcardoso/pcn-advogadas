@@ -480,7 +480,7 @@ export default function App() {
     syncGoogleIcsNow(authToken, false);
     const id = setInterval(() => {
       syncGoogleIcsNow(authToken, false);
-    }, 60000);
+    }, 30000);
     return () => clearInterval(id);
   }, [isAuthenticated, authToken, apiConnected]);
 
@@ -670,7 +670,6 @@ export default function App() {
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [modalFeedback, setModalFeedback] = useState<string | null>(null);
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
-  const [googleCalendarPromptEvent, setGoogleCalendarPromptEvent] = useState<CalendarEvent | null>(null);
 
   // Quick Event Modal (from Workspace "+ Novo compromisso" / "+ Novo prazo" or editing any event)
   const [isQuickEventModalOpen, setIsQuickEventModalOpen] = useState<boolean>(false);
@@ -763,6 +762,7 @@ export default function App() {
       } catch (e) {
         console.warn("Aviso ao remover evento na API:", e);
       }
+      syncGoogleIcsNow(authToken, true);
     }
     if (target) {
       addAuditLog(
@@ -874,7 +874,9 @@ export default function App() {
     }
     setIsQuickEventModalOpen(false);
     setEditingQuickEventId(null);
-    setGoogleCalendarPromptEvent(payload);
+    if (authToken && apiConnected) {
+      syncGoogleIcsNow(authToken, true);
+    }
     setTimeout(() => setModalFeedback(null), 3500);
   };
 
@@ -5224,7 +5226,9 @@ PCN Advogadas · Plataforma Forense`;
                       : [savedEvt, ...events];
                   updateEvents(next);
                 }
-                setGoogleCalendarPromptEvent(cleanEvt);
+                if (authToken && apiConnected) {
+                  syncGoogleIcsNow(authToken, true);
+                }
                 addAuditLog(
                   isEdit ? "Agenda editada" : "Agenda criada",
                   `${cleanEvt.type}: ${cleanEvt.title} (${cleanEvt.date})`,
@@ -6163,62 +6167,6 @@ PCN Advogadas · Plataforma Forense`;
           </div>
         )}
 
-        {/* ── MODAL POPUP: PERGUNTAR SE DESEJA SALVAR NO GOOGLE CALENDAR ── */}
-        {googleCalendarPromptEvent && (
-          <div
-            className="v6-modal-backdrop"
-            onClick={() => setGoogleCalendarPromptEvent(null)}
-          >
-            <div className="v6-modal max-w-md!" onClick={(e) => e.stopPropagation()}>
-              <h3>📅 Sincronizar com Google Calendar?</h3>
-              <p className="text-xs text-[#50454b] mb-3">
-                O registo <strong>"{googleCalendarPromptEvent.title}"</strong> ({googleCalendarPromptEvent.type}) foi guardado no sistema PCN. Deseja adicionar também à sua conta pessoal / partilhada do Google Calendar?
-              </p>
-              <div className="v6-item mb-3 text-xs bg-[#faf7f4]">
-                <div className="flex justify-between py-0.5">
-                  <span className="text-[#736872]">Data & Hora:</span>
-                  <strong className="text-[#59083e]">
-                    {formatIsoDatePt(googleCalendarPromptEvent.date)} às {googleCalendarPromptEvent.time}
-                  </strong>
-                </div>
-                {googleCalendarPromptEvent.subtitle && (
-                  <div className="flex justify-between py-0.5 border-t border-[#f0eae6] mt-1 pt-1">
-                    <span className="text-[#736872]">Detalhes:</span>
-                    <span className="text-[#28202a] font-medium truncate max-w-[200px]">
-                      {googleCalendarPromptEvent.subtitle}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <div className="v6-modal-actions">
-                <button
-                  type="button"
-                  className="v6-btn"
-                  onClick={() => setGoogleCalendarPromptEvent(null)}
-                >
-                  Agora não
-                </button>
-                <button
-                  type="button"
-                  className="v6-btn primary"
-                  onClick={() => {
-                    const evt = googleCalendarPromptEvent;
-                    const iso = evt.date.replace(/-/g, "");
-                    const gUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(
-                      evt.title
-                    )}&dates=${iso}/${iso}&details=${encodeURIComponent(
-                      evt.subtitle || evt.type
-                    )}`;
-                    window.open(gUrl, "_blank");
-                    setGoogleCalendarPromptEvent(null);
-                  }}
-                >
-                  <span>Sim, Adicionar ao Google</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* ── MODAL: CATEGORIA DE SERVIÇO (€/h) ── */}
         {isCategoryModalOpen && (

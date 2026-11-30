@@ -75,6 +75,7 @@ export default function CalendarV6Tab({
 }: CalendarV6TabProps) {
   const [gcalId, setGcalId] = useState<string>(DEFAULT_GCAL_ID);
   const [gcalMode, setGcalMode] = useState<"MONTH" | "WEEK" | "AGENDA">("MONTH");
+  const [iframeRefreshKey, setIframeRefreshKey] = useState<number>(Date.now());
   const [isConfigOpen, setIsConfigOpen] = useState<boolean>(false);
   const [configInput, setConfigInput] = useState<string>("");
   const [icsInput, setIcsInput] = useState<string>("");
@@ -99,6 +100,19 @@ export default function CalendarV6Tab({
     type: "Compromisso",
     owner: usersList[0]?.id || "usr_luana",
   });
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setIframeRefreshKey(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (googleIcsStatus?.lastSyncedAt) {
+      setIframeRefreshKey(Date.now());
+    }
+  }, [googleIcsStatus?.lastSyncedAt]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -774,10 +788,13 @@ export default function CalendarV6Tab({
             {onSyncGoogleIcs && googleIcsStatus?.configured && (
               <button
                 type="button"
-                onClick={() => onSyncGoogleIcs()}
+                onClick={() => {
+                  setIframeRefreshKey(Date.now());
+                  onSyncGoogleIcs();
+                }}
                 disabled={googleIcsStatus.isSyncing}
                 className="v6-btn text-xs"
-                title="Atualizar eventos diretamente do Google Calendar (.ics)"
+                title="Atualizar eventos diretamente do Google Calendar (sincronização automática a cada 30s)"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-[#59083e] ${
@@ -804,6 +821,7 @@ export default function CalendarV6Tab({
 
         <div className="w-full rounded-xl overflow-hidden border border-[#e9e0dd] bg-[#faf8f6]">
           <iframe
+            key={iframeRefreshKey}
             src={embedSrc}
             title="Calendário Google PCN Advogadas"
             style={{ border: 0 }}

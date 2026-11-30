@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pcn.core.errors import NotFound
@@ -141,6 +142,18 @@ class DeadlineService:
     async def delete_event(self, user: User, event_id: str) -> None:
         """Deletes an agenda event."""
         event = await self.event_repo.get_by_id(event_id)
+        if not event and self.gcal_svc.is_configured:
+            raw_gid = event_id.removeprefix("gcal_") if event_id.startswith("gcal_") else event_id
+            res = await self.session.execute(
+                select(Event).where(Event.google_event_id == raw_gid)
+            )
+            event = res.scalars().first()
+            if not event:
+                deleted = await self.gcal_svc.delete_event(raw_gid)
+                if deleted:
+                    return
+                raise NotFound("Registo da agenda não encontrado.")
+
         if not event:
             raise NotFound("Registo da agenda não encontrado.")
         if self.gcal_svc.is_configured and event.google_event_id:
