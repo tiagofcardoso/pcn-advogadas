@@ -798,14 +798,14 @@ export function buildGoogleCalendarEmbedUrl(
     raw.endsWith("/calendar/r") ||
     raw === "pt.portuguese#holiday@group.v.calendar.google.com"
   ) {
-    return `https://calendar.google.com/calendar/embed?src=${ptHolidays}&src=tiagofabriciocardoso%40gmail.com&${baseParams}`;
+    return `https://calendar.google.com/calendar/embed?src=${ptHolidays}&src=pcnadvogadas%40gmail.com&${baseParams}`;
   }
 
   if (raw.startsWith("http://") || raw.startsWith("https://")) {
     try {
       const url = new URL(raw);
       if (url.pathname.includes("/r")) {
-        return `https://calendar.google.com/calendar/embed?src=${ptHolidays}&src=tiagofabriciocardoso%40gmail.com&${baseParams}`;
+        return `https://calendar.google.com/calendar/embed?src=${ptHolidays}&src=pcnadvogadas%40gmail.com&${baseParams}`;
       }
       url.searchParams.set("mode", mode);
       url.searchParams.set("ctz", "Europe/Lisbon");
