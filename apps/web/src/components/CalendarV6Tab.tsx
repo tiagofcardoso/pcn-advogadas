@@ -420,55 +420,23 @@ export default function CalendarV6Tab({
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        {evt.source === "google" ? (
-                          <>
-                            <a
-                              href="https://calendar.google.com/calendar/u/0/r"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="v6-btn py-1 px-2.5 text-xs"
-                              title="Abrir no Google Calendar"
-                            >
-                              <ExternalLink className="w-3 h-3 text-[#1a73e8]" />
-                              <span>Ver no Google</span>
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteEvent(evt.id)}
-                              className="v6-btn danger py-1 px-2 text-xs"
-                              title="Eliminar evento do Google Calendar e da agenda"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditEventModal(evt)}
-                              className="v6-btn py-1 px-2.5 text-xs"
-                            >
-                              Editar
-                            </button>
-                            {!evt.id.startsWith("task_deadline_") && (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteEvent(evt.id)}
-                                className="v6-btn danger py-1 px-2 text-xs"
-                                title="Eliminar registo da agenda"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => openGoogleTemplate(evt)}
-                              className="v6-btn gold py-1 px-2.5 text-xs"
-                              title="Enviar para o Google Calendar"
-                            >
-                              + Google
-                            </button>
-                          </>
+                        <button
+                          type="button"
+                          onClick={() => openEditEventModal(evt)}
+                          className="v6-btn py-1 px-2.5 text-xs"
+                          title="Editar agendamento"
+                        >
+                          Editar
+                        </button>
+                        {!evt.id.startsWith("task_deadline_") && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteEvent(evt.id)}
+                            className="v6-btn danger py-1 px-2 text-xs"
+                            title="Eliminar agendamento"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </td>

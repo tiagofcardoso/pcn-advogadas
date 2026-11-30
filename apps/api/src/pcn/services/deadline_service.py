@@ -1,7 +1,7 @@
 """Judicial deadlines (Art. 138/139 CPC) and Agenda event services."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -95,6 +95,26 @@ class DeadlineService:
     async def update_event(self, user: User, event_id: str, data: EventUpdate) -> Event:
         """Updates an existing agenda event."""
         event = await self.event_repo.get_by_id(event_id)
+        if not event and self.gcal_svc.is_configured:
+            raw_gid = event_id.removeprefix("gcal_") if event_id.startswith("gcal_") else event_id
+            res = await self.session.execute(
+                select(Event).where(Event.google_event_id == raw_gid)
+            )
+            event = res.scalars().first()
+            if not event:
+                event = Event(
+                    title=data.title.strip() if data.title else "Sem Título",
+                    description=data.description.strip() if data.description else None,
+                    starts_at=data.starts_at or datetime.now(UTC),
+                    ends_at=data.ends_at,
+                    owner_id=user.id,
+                    location=data.location,
+                    google_event_id=raw_gid,
+                    is_deadline=data.is_deadline or False,
+                    is_urgent_judicial=data.is_urgent_judicial or False,
+                )
+                await self.event_repo.add(event)
+
         if not event:
             raise NotFound("Registo da agenda não encontrado.")
 

@@ -840,6 +840,9 @@ export default function App() {
         ? events.map((x) => (x.id === editingQuickEventId ? payload : x))
         : [payload, ...events];
       updateEvents(next);
+      setGoogleIcsEvents((prev) =>
+        prev.map((x) => (x.id === editingQuickEventId ? { ...payload, source: "google" } : x))
+      );
       addAuditLog(
         "Agenda editada",
         `${payload.type}: ${payload.title} (${payload.date})`,
@@ -5226,6 +5229,9 @@ PCN Advogadas · Plataforma Forense`;
                       ? events.map((x) => (x.id === cleanEvt.id ? savedEvt : x))
                       : [savedEvt, ...events];
                   updateEvents(next);
+                  setGoogleIcsEvents((prev) =>
+                    prev.map((x) => (x.id === cleanEvt.id ? { ...savedEvt, source: "google" } : x))
+                  );
                 }
                 if (authToken && apiConnected) {
                   syncGoogleIcsNow(authToken, true);
